@@ -1,0 +1,69 @@
+# Suivi du projet
+
+## État au 2026-11-29
+Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
+
+Tests : suite Pest (unitaires, fonctionnels, concurrence) et 16 scénarios Playwright (`e2e/`, Chromium).
+
+## Validations
+- 2026-11-29 : « je valide » — phase 1 et propositions D1 à D10 acceptées.
+- D11 : aucun arrêt demandé ; les phases 2 à 8 ont été enchaînées, en un seul ensemble.
+  **Aucune phase 2 à 8 n'est encore validée par l'utilisateur.**
+
+## Demandes et décisions du 2026-11-29 (après la première livraison)
+Elles remplacent les points contraires du cahier des charges et de `CONCEPTION.md`.
+
+| Sujet | Décision |
+|---|---|
+| Port local | 8010 (le port initial était pris) |
+| Hiérarchie | PTBA → composantes (sous-composantes) → activités ; plus d'axes, d'objectifs, d'opérations ni de tâches |
+| TDR | fiche structurée avec PDF et pièces ; utilisable sans validation ; rattachement d'un engagement facultatif ; barres engagé / mandaté / décaissé |
+| Interface | menu horizontal ; formulaire de moins de 5 champs en fenêtre (sauf pages de connexion) ; deux champs par ligne ; en-tête par groupe ; icône sur chaque bouton |
+| Validation | **supprimée partout** (application de reporting) : la saisie compte dès l'enregistrement. La règle « nul ne valide ce qu'il a saisi » n'a plus d'objet |
+| PTBA | toujours modifiable tant qu'il est en cours ; « budget initial figé » pour la comparaison |
+| Saisies | « modifier ou annuler » : jamais effacées |
+| Dépassements | bloqués |
+| Fonds mobilisés | ne bloquent plus les paiements |
+| Budget de composante | activités ≤ composante ; l'enveloppe plafonne aussi ses TDR et marchés |
+| « Ajouter une composante » sur une composante | crée une sous-composante |
+| Excel | export et import au même format |
+| Résultats attendus | liste chiffrée par activité (libellé, unité, cible, réalisé, atteinte) |
+| Hors PTBA | « PIP » retiré de la désignation ; l'information PIP reste un filtre |
+| Profils | Administrateur (tout, dans son organisation), Directeur (consulte), Comptable (consulte et saisit). Isolation et Super Administrateur conservés |
+
+## Conséquences à connaître
+- Plus de séparation des tâches : une même personne saisit un engagement, son mandat et son paiement.
+- La pièce du service fait et la preuve de paiement ne sont plus obligatoires.
+- Retirés : circuits de validation, écran « À valider », révisions, écran des rôles, droits limités à une
+  direction, notifications.
+- Le Comptable n'accède pas au journal d'audit.
+- Les anciennes tables des circuits restent en base, inutilisées.
+
+## Vérifications faites
+- Plafonds testés au franc près, et sous saisies simultanées réelles (crédits, corrections, double paiement,
+  deux TDR sur la même enveloppe, références).
+- Toutes les pages parcourues avec les trois profils ; accès croisé entre deux organisations ; règles
+  d'interface contrôlées sur le HTML produit.
+- Migration de conversion répétée sur une **copie** de la base de travail : montants comptés identiques avant et
+  après, aucune ligne orpheline, aucune enveloppe dépassée, 155 pages affichées sans erreur.
+
+## Écarts avec la conception
+- `activite_details` fusionnée dans `ptba_element_versions` ; pas de tables `parametres` ni
+  `demandes_inscription`.
+- Pas de classes Policy : droits par `Gate::before`, middlewares `can:`, contrôles dans les services.
+- Repositories limités aux crédits et à la situation ; pas d'Events/Listeners métier.
+- Les tables et statuts de versions de PTBA subsistent : « budget actualisé » et « budget initial figé ».
+
+## Limites connues
+- Apache et `http://gestion-ptba.test` non configurés ni testés (essais via `artisan serve`) ; Chromium seul.
+- Import : ajout seulement ; marchés, programmation mensuelle et dépenses non importés.
+- Les graphiques ne sont pas cliquables ; les indicateurs chiffrés le sont.
+- Pas de courriels, ni réinitialisation de mot de passe en libre-service, ni QR code TOTP.
+- Aucun test de charge ; tableau de bord, arbre du PTBA et listes calculent à la demande.
+- Cellules numériques Excel écrites en nombre flottant (calculs faits avant, en décimal).
+- Revue de sécurité interne seulement ; pas d'audit externe.
+
+## Remarques
+- Cahier des charges : fourni dans le premier message de la première session, pas en fichier.
+- La référence `direction_environnement` a été consultée en lecture seule, de même que le dépôt
+  `aboubuilding/gesptba` cité en inspiration.

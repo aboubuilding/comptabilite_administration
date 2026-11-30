@@ -1,0 +1,39 @@
+@use('App\Support\Argent')
+@use('App\Services\Reporting\SituationService')
+<x-layouts.app titre="Tableau de bord">
+    @if (! $financier)
+        <x-carte><p class="mb-0">Bienvenue. Utilisez le menu pour accéder aux modules autorisés pour votre profil.</p></x-carte>
+    @else
+    @php
+        
+        
+        $lien = fn (array $extra = []) => route('situation', SituationService::url($filtres, $extra));
+        $listes = array_filter(['exercice_id' => $filtres['exercice_id'] ?? 'tous', 'direction_id' => $filtres['direction_id'], 'ptba_id' => $filtres['ptba_id'], 'source_id' => $filtres['source_id']]);
+    @endphp
+    <x-filtres-situation :filtres="$filtres" :exercices="$exercices" :directions="$directions" :ptbas="$ptbas->pluck('code', 'id')->union(\App\Models\Ptba::pluck('code', 'id'))" :sources="$sources" :bailleurs="$bailleurs" :reset="route('tableau-de-bord')" />
+    <div class="row g-2 mb-2">
+        <x-kpi libelle="PTBA" :valeur="$ptbas->count()" :detail="$ptbas->where('statut.value', 'en_execution')->count().' en cours'" :lien="auth()->user()->peut('ptba.consulter') ? route('ptbas.index', ['exercice_id' => $filtres['exercice_id'] ?? 'tous']) : null" />
+        <x-kpi libelle="Budget prévisionnel" :valeur="Argent::format($totaux['credit'])" :detail="'PTBA : '.Argent::format($totauxPtba['credit'], false)" :lien="$lien(['par' => 'ptba'])" />
+        <x-kpi libelle="Engagé" :valeur="Argent::format($totaux['engage'])" :lien="$lien(['par' => 'ligne'])" />
+        <x-kpi libelle="Mandaté" :valeur="Argent::format($totaux['mandate'])" :lien="$lien(['par' => 'ligne'])" />
+        <x-kpi libelle="Décaissé" :valeur="Argent::format($totaux['paye'])" :lien="$lien(['par' => 'ligne'])" />
+        <x-kpi libelle="Solde disponible" :valeur="Argent::format($totaux['disponible'])" :lien="$lien(['par' => 'source'])" />
+        <x-kpi libelle="Taux d'engagement des PTBA" :valeur="Argent::formatTaux($totauxPtba['taux_engagement'])" :detail="'Mandatement '.Argent::formatTaux($totauxPtba['taux_mandatement']).' · décaissement '.Argent::formatTaux($totauxPtba['taux_decaissement'])" :lien="$lien(['rattachement' => 'ptba', 'par' => 'ptba'])" />
+        <x-kpi libelle="Exécution physique" :valeur="Argent::formatTaux($tauxPhysique)" detail="Pondéré par le coût des activités" :lien="auth()->user()->peut('ptba.consulter') ? route('suivi') : null" />
+    </div>
+    <div class="row">
+        @foreach ($graphiques as $titre => $g)
+            <div class="col-lg-6"><x-carte :titre="$titre"><div class="graphique"><canvas data-graphique="{{ json_encode($g) }}" role="img" aria-label="{{ $titre }}"></canvas></div></x-carte></div>
+        @endforeach
+    </div>
+    <div class="row">
+        <div class="col-lg-6"><x-carte titre="Activités en retard" :corps="false"><table class="table table-sm"><tbody>
+            @forelse ($retards->take(8) as $a)<tr><td><a href="{{ route('activites', ['ptba_id' => $a['ptba']->id, 'retard' => 1, 'exercice_id' => $a['ptba']->exercice_id]) }}">{{ $a['noeud']->code }} — {{ $a['noeud']->libelle }}</a><div class="small text-muted">{{ $a['ptba']->code }} · fin prévue @date($a['noeud']->date_fin)</div></td><td class="montant">@taux($a['taux'])</td></tr>@empty<tr><td class="text-muted">Aucune activité en retard.</td></tr>@endforelse
+        </tbody></table></x-carte></div>
+        <div class="col-lg-6"><x-carte titre="Mandats à payer" :corps="false">
+            <x-slot:actions>@can('mandatements.consulter')<a class="small" href="{{ route('mandatements.index', $listes + ['a_payer' => 1]) }}">Tout voir ({{ $aPayer->count() }})</a>@endcan</x-slot:actions>
+            <table class="table table-sm"><tbody>@forelse ($aPayer->take(8) as $x)<tr><td><a href="{{ route('mandatements.show', $x['m']) }}">{{ $x['m']->reference }}</a> <span class="small">{{ $x['m']->beneficiaire }}</span></td><td class="montant">@nombre($x['reste'])</td></tr>@empty<tr><td class="text-muted">Aucun reste à payer.</td></tr>@endforelse</tbody></table></x-carte></div>
+        <div class="col-12"><x-carte titre="Dernières opérations" :corps="false"><table class="table table-sm"><tbody>@forelse ($recentes as $e)<tr><td><a href="{{ route('engagements.show', $e) }}">{{ $e->reference }}</a></td><td>{{ $e->objet }}</td><td class="montant">@nombre($e->montant)</td><td><x-statut :statut="$e->statut" /></td><td class="small text-muted">{{ $e->updated_at->format('d/m/Y H:i') }}</td></tr>@empty<tr><td class="text-muted">Aucune opération.</td></tr>@endforelse</tbody></table></x-carte></div>
+    </div>
+    @endif
+</x-layouts.app>

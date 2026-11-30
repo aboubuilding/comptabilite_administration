@@ -1,0 +1,259 @@
+<?php
+
+use App\Imports\ImportPtbaService;
+use App\Imports\ModelePtbaExcel;
+use App\Models as M;
+use App\Services\Execution\EngagementService;
+use App\Services\IndicateursService;
+use App\Services\LigneHorsService;
+use App\Services\Ptba\PtbaService;
+use App\Services\Ptba\StructurePtbaService;
+use App\Services\Reporting\SituationService;
+use App\Services\TdrService;
+use App\Support\Argent;
+use Illuminate\Http\UploadedFile;
+use OpenSpout\Common\Entity\Row;
+use OpenSpout\Reader\XLSX\Reader;
+use OpenSpout\Writer\XLSX\Writer;
+use Tests\Support\Monde;
+
+beforeEach(function () {
+    $this->m = Monde::creer();
+});
+
+function ligneHors(Monde $m, string $credit = '8000000'): M\LigneBudgetaire
+{
+    $categorie = M\CategorieDepense::firstOrCreate(['code' => 'FONCT'], ['libelle' => 'Fonctionnement']);
+
+    return app(LigneHorsService::class)->enregistrer(['exercice_id' => $m->exercice->id, 'code' => 'HP-'.bin2hex(random_bytes(3)), 'libelle' => 'Fournitures', 'categorie_depense_id' => $categorie->id,
+        'direction_id' => $m->direction->id, 'credits' => [$m->sources['ETAT']->id => $credit]], $m->u['compta'])->refresh();
+}
+
+function engagerHors(Monde $m, M\LigneBudgetaire $l, string $montant, array $extra = [])
+{
+    return app(EngagementService::class)->creer($extra + ['ligne_budgetaire_id' => $l->id, 'source_id' => $m->sources['ETAT']->id, 'montant' => $montant,
+        'date_engagement' => $m->jour('02-01'), 'objet' => 'Papeterie', 'beneficiaire' => 'Librairie'], $m->u['compta']);
+}
+
+it('applique aussitôt les crédits hors PTBA et plafonne les dépenses', function () {
+    $l = ligneHors($this->m, '1000');
+    engagerHors($this->m, $l, '1000');
+    refuse(fn () => engagerHors($this->m, $l, '1'), 'Crédits insuffisants');
+    $s = app(LigneHorsService::class);
+    $donnees = ['code' => $l->code, 'libelle' => 'F', 'categorie_depense_id' => $l->categorie_depense_id, 'direction_id' => $l->direction_id];
+    refuse(fn () => $s->enregistrer($donnees + ['credits' => [$this->m->sources['ETAT']->id => '999']], $this->m->u['compta'], $l), 'sous le montant engagé');
+    refuse(fn () => $s->enregistrer($donnees + ['credits' => [$this->m->sources['ETAT']->id => '2000']], $this->m->u['directeur'], $l), 'pas le droit');
+    $s->enregistrer($donnees + ['credits' => [$this->m->sources['ETAT']->id => '1500']], $this->m->u['compta'], $l);
+    expect(engagerHors($this->m, $l, '500')->exists)->toBeTrue();
+});
+
+it('ne modifie aucun taux des PTBA avec une dépense hors PTBA', function () {
+    $ptba = $this->m->ptba();
+    $this->m->engagement($ptba, '10000000');
+    $mesure = fn () => app(SituationService::class)->totaux(app(SituationService::class)->lignes(['exercice_id' => $this->m->exercice->id, 'rattachement' => 'ptba']));
+    $avant = $mesure();
+    engagerHors($this->m, ligneHors($this->m), '5000000');
+    expect($mesure())->toBe($avant)->and($avant['taux_engagement'])->toBe('10.00');
+    $tout = app(SituationService::class)->totaux(app(SituationService::class)->lignes(['exercice_id' => $this->m->exercice->id]));
+    expect($tout['engage'])->toBe('15000000.00')->and($tout['credit'])->toBe('108000000.00');
+});
+
+it('filtre séparément le rattachement au PTBA et l\'inscription au PIP (4 combinaisons)', function () {
+    $ptba = $this->m->ptba();
+    $hors = ligneHors($this->m);
+    $this->m->engagement($ptba, '1000000', ['inscrit_pip' => true]);
+    $this->m->engagement($ptba, '2000000', ['inscrit_pip' => false]);
+    engagerHors($this->m, $hors, '300000', ['inscrit_pip' => true]);
+    engagerHors($this->m, $hors, '400000', ['inscrit_pip' => false]);
+    $engage = fn (string $r, string $p) => app(SituationService::class)->totaux(app(SituationService::class)->lignes(['rattachement' => $r, 'pip' => $p]))['engage'];
+    expect([$engage('ptba', 'oui'), $engage('ptba', 'non'), $engage('hors_ptba', 'oui'), $engage('hors_ptba', 'non')])
+        ->toBe(['1000000.00', '2000000.00', '300000.00', '400000.00']);
+});
+
+it('garantit que chaque total égale la somme de son détail, quelle que soit la dimension', function () {
+    $ptba = $this->m->ptba();
+    $e = $this->m->engagement($ptba, '9000000');
+    app(EngagementService::class)->annuler($this->m->engagement($ptba, '1234567.89', ['source_id' => $this->m->sources['BM']->id]), $this->m->u['compta'], 'Saisie à tort');
+    $this->m->engagement($ptba, '1234567.89', ['source_id' => $this->m->sources['BM']->id]);
+    $this->m->paiement($this->m->mandat($e, '7000000'), '5000000.50');
+    engagerHors($this->m, ligneHors($this->m), '750000.25');
+
+    $service = app(SituationService::class);
+    $lignes = $service->lignes(['exercice_id' => $this->m->exercice->id]);
+    $total = $service->totaux($lignes);
+    expect($total['engage'])->toBe('10984568.14')->and($total['paye'])->toBe('5000000.50');
+    foreach (array_keys(SituationService::DIMENSIONS) as $dimension) {
+        $groupes = $service->parDimension($lignes, $dimension);
+        foreach (['credit', 'engage', 'mandate', 'paye', 'disponible'] as $c) {
+            expect(Argent::somme($groupes->pluck('totaux.'.$c)))->toBe($total[$c], "$dimension / $c");
+        }
+    }
+    // Le lien de détail (mêmes filtres) retrouve exactement les montants du groupe.
+    foreach ($service->parDimension($lignes, 'activite')->filter(fn ($g) => $g['filtre']) as $g) {
+        expect($service->totaux($service->lignes(['exercice_id' => $this->m->exercice->id] + $g['filtre']))['engage'])->toBe($g['totaux']['engage']);
+    }
+    $mensuel = $service->mensuel(['exercice_id' => $this->m->exercice->id]);
+    expect(Argent::somme($mensuel['engage']))->toBe($total['engage'])->and(Argent::somme($mensuel['paye']))->toBe($total['paye']);
+});
+
+it('calcule le taux agrégé sur les cumuls et non en moyenne de taux', function () {
+    $lignes = collect([
+        ['credit' => '100', 'engage' => '100', 'mandate' => '0', 'paye' => '0'],
+        ['credit' => '900', 'engage' => '0', 'mandate' => '0', 'paye' => '0'],
+    ]);
+    $t = app(IndicateursService::class)->totaux($lignes);
+    expect($t['taux_engagement'])->toBe('10.00') // et non (100 % + 0 %) / 2
+        ->and(app(IndicateursService::class)->totaux(collect())['taux_engagement'])->toBeNull();
+});
+
+/* ---------- Excel : export et import ---------- */
+
+function ecrireClasseur(array $rangs): UploadedFile
+{
+    $chemin = tempnam(sys_get_temp_dir(), 'imp').'.xlsx';
+    $w = new Writer;
+    $w->openToFile($chemin);
+    $w->addRow(Row::fromValues(array_values(ImportPtbaService::COLONNES)));
+    foreach ($rangs as $r) {
+        $w->addRow(Row::fromValues(array_map(fn ($c) => $r[$c] ?? '', array_keys(ImportPtbaService::COLONNES))));
+    }
+    $w->close();
+
+    return new UploadedFile($chemin, 'ptba.xlsx', null, null, true);
+}
+
+/** Une composante complète : activité, résultat attendu, ligne à deux sources. */
+function rangsValides(array $ajouts = []): array
+{
+    return array_merge([
+        ['niveau' => 'Composante', 'code' => 'CI', 'libelle' => 'Composante importée', 'budget' => '5000000'],
+        ['niveau' => 'Activité', 'code' => 'AI', 'parent' => 'CI', 'libelle' => 'Activité importée'],
+        ['niveau' => 'Résultat attendu', 'parent' => 'AI', 'libelle' => 'Agents formés', 'unite' => 'agents', 'cible' => '30'],
+        ['niveau' => 'Ligne budgétaire', 'code' => 'LI', 'parent' => 'AI', 'libelle' => 'Ligne importée', 'source' => 'ETAT', 'montant' => '1500000'],
+        ['niveau' => 'Ligne budgétaire', 'code' => 'LI', 'parent' => 'AI', 'libelle' => 'Ligne importée', 'source' => 'BM', 'montant' => '2 500 000,50'],
+    ], $ajouts);
+}
+
+function compteurs(): array
+{
+    return [M\PtbaElement::count(), M\LigneBudgetaire::count(), M\Credit::count(), M\LigneCout::count(), M\Indicateur::count(), M\Tdr::count()];
+}
+
+function feuilles(string $chemin): array
+{
+    $r = new Reader;
+    $r->open($chemin);
+    $feuilles = [];
+    foreach ($r->getSheetIterator() as $f) {
+        $feuilles[$f->getName()] = [];
+        foreach ($f->getRowIterator() as $row) {
+            $feuilles[$f->getName()][] = $row->toArray();
+        }
+    }
+    $r->close();
+
+    return $feuilles;
+}
+
+it('n\'écrit rien quand le fichier est erroné et signale chaque ligne', function () {
+    $ptba = $this->m->ptba();
+    $service = app(ImportPtbaService::class);
+    $avant = compteurs();
+    $import = $service->televerser($ptba, ecrireClasseur(rangsValides([
+        ['niveau' => 'Ligne budgétaire', 'code' => 'LI', 'parent' => 'AI', 'libelle' => 'Ligne importée', 'source' => 'ETAT', 'montant' => '1'], // doublon
+        ['niveau' => 'Ligne budgétaire', 'code' => 'LJ', 'parent' => 'AI', 'libelle' => 'X', 'source' => 'XXX', 'montant' => '10'],
+        ['niveau' => 'Ligne budgétaire', 'code' => 'LK', 'parent' => 'AI', 'libelle' => 'X', 'source' => 'ETAT', 'montant' => 'douze'],
+        ['niveau' => 'Ligne budgétaire', 'code' => 'L1', 'parent' => 'A1', 'libelle' => 'X', 'source' => 'ETAT', 'montant' => '10'], // déjà dans le PTBA
+        ['niveau' => 'Activité', 'code' => 'AZ', 'libelle' => 'Sans composante'],
+    ])), $this->m->u['compta']);
+    $erreurs = $import->lignes()->get()->mapWithKeys(fn ($l) => [$l->numero => implode(' ', $l->erreurs)]);
+    expect($import->statut)->toBe('en_erreur')->and($erreurs[2])->toBe('')->and($erreurs[7])->toContain('Doublon')
+        ->and($erreurs[8])->toContain('inconnue')->and($erreurs[9])->toContain('nombre positif')->and($erreurs[10])->toContain('existe déjà')
+        ->and($erreurs[11])->toContain('composante');
+    refuse(fn () => $service->importer($import, $this->m->u['compta']), 'Corrigez les erreurs');
+    expect(compteurs())->toBe($avant);
+});
+
+it('détecte à la prévisualisation un dépassement d\'enveloppe, sans rien écrire', function () {
+    $ptba = $this->m->ptba();
+    $avant = compteurs();
+    $rangs = rangsValides();
+    $rangs[0]['budget'] = '4000000';
+    $import = app(ImportPtbaService::class)->televerser($ptba, ecrireClasseur($rangs), $this->m->u['compta']);
+    expect($import->statut)->toBe('en_erreur')->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Budget de la composante CI dépassé')
+        ->and(compteurs())->toBe($avant);
+});
+
+it('importe en une fois un fichier correct, avec ses totaux par source', function () {
+    $ptba = $this->m->ptba();
+    $service = app(ImportPtbaService::class);
+    $avant = compteurs();
+    $import = $service->televerser($ptba, ecrireClasseur(rangsValides()), $this->m->u['compta']);
+    expect($import->statut)->toBe('pret')->and($import->rapport['total_finance'])->toBe('4000000.50')
+        ->and($import->rapport['par_source'])->toBe(['BM' => '2500000.50', 'ETAT' => '1500000.00'])->and(compteurs())->toBe($avant);
+    $service->importer($import, $this->m->u['compta']);
+    expect($ptba->versionCourante()->budget_total)->toBe('104000000.50')
+        ->and($this->m->noeud($ptba, 'CI')->budget)->toBe('5000000.00')
+        ->and(M\Indicateur::where('ptba_id', $ptba->id)->where('libelle', 'Agents formés')->exists())->toBeTrue();
+    refuse(fn () => $service->importer($import->fresh(), $this->m->u['compta']), 'Corrigez les erreurs');
+});
+
+it('annule tout l\'import si le PTBA a changé depuis la prévisualisation', function () {
+    $ptba = $this->m->ptba();
+    $u = $this->m->u['compta'];
+    $service = app(ImportPtbaService::class);
+    $import = $service->televerser($ptba, ecrireClasseur(rangsValides()), $u);
+    // Entre-temps, le code CI est pris par une composante au budget trop petit.
+    app(StructurePtbaService::class)->ajouterElement($ptba->versionCourante(), \App\Enums\TypeElement::Composante, null, ['code' => 'CI', 'libelle' => 'Concurrente', 'budget' => '100'], $u);
+    $avant = compteurs();
+    refuse(fn () => $service->importer($import, $u), 'a changé');
+    expect(compteurs())->toBe($avant);
+});
+
+it('exporte un PTBA en Excel puis le réimporte à l\'identique dans un PTBA vide', function () {
+    $ptba = $this->m->ptba('P-SRC', '120000000');
+    $u = $this->m->u['compta'];
+    $structure = app(StructurePtbaService::class);
+    $structure->ajouterElement($ptba->versionCourante(), \App\Enums\TypeElement::Composante, $this->m->noeud($ptba, 'C1')->ptba_element_id,
+        ['code' => 'C1.1', 'libelle' => 'Sous-composante', 'budget' => '20000000'], $u);
+    app(TdrService::class)->creer($ptba, $this->m->noeud($ptba, 'A1')->ptba_element_id, ['titre' => 'Mission', 'montant' => '7000000'], $u);
+    $this->m->engagement($ptba, '3000000');
+
+    $chemin = app(ModelePtbaExcel::class)->exporter($ptba->fresh()->load('exercice'));
+    $f = feuilles($chemin);
+    expect(array_keys($f))->toBe(['PTBA', 'Exécution', 'Aide'])->and($f['PTBA'][0])->toBe(array_values(ImportPtbaService::COLONNES))
+        ->and(collect($f['PTBA'])->skip(1)->pluck(0)->unique()->values()->all())
+        ->toContain('Composante', 'Activité', 'Résultat attendu', 'Ligne budgétaire', 'TDR');
+    $total = collect($f['Exécution'])->first(fn ($r) => $r[0] === 'TOTAL');
+    expect((float) $total[6])->toBe(3000000.0);
+
+    $cible = app(PtbaService::class)->creer(['exercice_id' => $this->m->exercice->id, 'direction_id' => $this->m->direction->id, 'responsable_id' => $u->id, 'code' => 'P-CIBLE', 'intitule' => 'Copie'], $u);
+    $service = app(ImportPtbaService::class);
+    $import = $service->televerser($cible, new UploadedFile($chemin, 'export.xlsx', null, null, true), $u);
+    expect($import->statut)->toBe('pret', json_encode([$import->rapport['erreurs_globales'], $import->lignes()->get()->pluck('erreurs')->filter()->values()], JSON_UNESCAPED_UNICODE));
+    $service->importer($import, $u);
+
+    $resume = fn (M\Ptba $p) => [
+        'noeuds' => M\ElementVersion::where('ptba_version_id', $p->fresh()->version_en_vigueur_id)->orderBy('code')->get()->map(fn ($n) => [$n->code, $n->libelle, $n->budget])->all(),
+        'couts' => Argent::somme($p->fresh()->versionCourante()->couts()->pluck('cout_prevu')),
+        'credits' => $p->fresh()->versionCourante()->credits()->get()->groupBy('source_id')->map(fn ($g) => Argent::somme($g->pluck('montant')))->sortKeys()->all(),
+        'resultats' => M\Indicateur::where('ptba_id', $p->id)->orderBy('libelle')->pluck('libelle')->all(),
+        'tdr' => M\Tdr::where('ptba_id', $p->id)->pluck('montant')->all(),
+    ];
+    expect($resume($cible))->toBe($resume($ptba))
+        ->and(M\Engagement::where('ptba_id', $cible->id)->count())->toBe(0);
+});
+
+it('propose un modèle réimportable tel quel et télécharge l\'export depuis l\'application', function () {
+    $ptba = $this->m->ptba();
+    expect(feuilles(app(ModelePtbaExcel::class)->modele())['PTBA'][0])->toBe(array_values(ImportPtbaService::COLONNES));
+    $this->actingAs($this->m->u['directeur'])->get("/ptbas/{$ptba->id}/excel")->assertOk()->assertDownload('ptba-1.xlsx');
+});
+
+it('refuse l\'import sur un PTBA clôturé ou sans droit', function () {
+    $ptba = $this->m->ptba();
+    $service = app(ImportPtbaService::class);
+    refuse(fn () => $service->televerser($ptba, ecrireClasseur(rangsValides()), $this->m->u['directeur']), 'pas le droit');
+    app(PtbaService::class)->changerStatut($ptba, \App\Enums\StatutPtba::Cloture, $this->m->u['compta']);
+    refuse(fn () => $service->televerser($ptba->fresh(), ecrireClasseur(rangsValides()), $this->m->u['compta']), 'PTBA en cours');
+});

@@ -1,0 +1,140 @@
+# Guide utilisateur
+
+L'application sert au **reporting** : il n'y a aucun circuit de validation. **Une saisie compte dès son
+enregistrement.** Les contrôles de montants, eux, restent bloquants.
+
+Le menu horizontal ne montre que ce que votre profil autorise. L'exercice actif se choisit en haut de l'écran.
+Les montants sont en FCFA ; vous pouvez saisir « 1 500 000 » ou « 1500000,50 ».
+
+## 1. Les trois profils
+Chaque utilisateur a un seul profil, valable pour toute son organisation.
+
+| Profil | Peut |
+|---|---|
+| **Administrateur** | tout faire dans son organisation, y compris les utilisateurs et les paramètres |
+| **Directeur** | consulter, exporter, lire le journal d'audit ; aucune saisie |
+| **Comptable** | consulter et saisir (PTBA, TDR, marchés, fournisseurs, dépenses, paiements, réalisations, hors PTBA, imports) ; ni utilisateurs, ni paramètres, ni journal d'audit |
+
+## 2. Mise en route (administrateur)
+1. Demandez la création de votre organisation depuis la page publique ; la plateforme l'active.
+2. **Administration → Organisation** : identité, logo, modes de passation.
+3. **Directions**, **Services**, **Exercices budgétaires** (un exercice doit être « Ouvert » pour dépenser).
+4. **Utilisateurs** : choisissez le profil de chaque personne.
+
+## 3. Le PTBA
+Déclinaison : **PTBA → composantes (et sous-composantes) → activités**.
+
+### 3.1 Créer
+**PTBA → Créer un PTBA** : code, exercice, direction, responsable. Le PTBA est « En cours » et se saisit aussitôt.
+
+### 3.2 Composer, depuis le bouton « Actions » de chaque niveau
+| Niveau | Actions |
+|---|---|
+| PTBA | ajouter une composante, budget total et sources, figer le budget initial, importer, exporter |
+| Composante | ajouter une composante (sous-composante), ajouter une activité, **gérer le budget**, modifier, retirer |
+| Activité | budgétiser (ligne et sources), ajouter un TDR, ajouter un marché, engager une dépense, modifier et gérer les résultats attendus, retirer |
+
+### 3.3 Budget d'une composante : un plafond
+Le budget de la composante est une enveloppe, contrôlée deux fois. Aucun des deux totaux ne peut la dépasser :
+1. les **lignes de ses activités** et les budgets de ses sous-composantes ;
+2. les **TDR actifs et marchés non annulés** (avenants compris) de toutes ses activités.
+
+L'écran affiche le budget, le montant réparti, le reste à répartir et le total des TDR et marchés. Il faut fixer
+le budget d'une composante avant de budgétiser ses activités ou de leur ajouter un TDR ou un marché.
+
+### 3.4 Budgétiser
+Le budget se saisit sur les **lignes d'une activité** (coût prévu et crédits par source), puis se cumule vers les
+composantes. Les crédits ne descendent jamais sous le montant déjà engagé.
+
+L'onglet **Financements et lignes** reçoit aussi le budget total et la contribution annoncée de chaque source.
+Les incohérences (écart entre contributions et budget total, activité sans responsable, etc.) sont listées comme
+**points à vérifier** : elles ne bloquent pas la saisie.
+
+### 3.5 Résultats attendus
+Sur la fiche de l'activité, **Ajouter un résultat attendu** : libellé, unité, cible, poids, puis programmation
+mensuelle. Plusieurs par activité. La fiche et l'arbre affichent le réalisé et le taux d'atteinte (plafonné à
+100 %). Un résultat qui porte des réalisations ne se retire qu'après leur annulation.
+
+### 3.6 Budget initial, clôture, duplication
+- **Figer le budget initial** : photo de référence, prise une seule fois. Le PTBA reste modifiable ; les écarts
+  entre budget initial et budget actualisé sont affichés. Une activité ajoutée ensuite est « Non planifiée ».
+- **Clôturer** : plus aucune saisie. La **réouverture** est possible, avec un motif.
+- **Dupliquer** vers un autre exercice : structure et prévisions, sans TDR, dépenses ni réalisations.
+
+### 3.7 Excel
+- **Exporter en Excel** : feuille « PTBA » (composantes, activités, résultats attendus, lignes par source, TDR ;
+  les marchés pour information), feuille « Exécution » (budgets et montants par niveau), feuille « Aide ».
+- **Importer** : partez du modèle ou d'un fichier exporté. Téléversez : le contrôle est immédiat. Si tout est
+  correct, « Importer dans le PTBA » écrit tout ; à la moindre erreur, rien n'est écrit.
+- Limites : l'import **ajoute** ; il ne met pas à jour les lignes existantes (une ligne déjà présente est signalée
+  en doublon). Les marchés, la programmation mensuelle et les dépenses ne sont pas importés.
+
+## 4. TDR et marchés : l'exécution d'une activité
+Un **TDR** est une fiche (intitulé, montant, période, responsable, contexte, objectifs, résultats attendus,
+méthodologie), avec fichiers joints et PDF. Il s'utilise dès son enregistrement.
+
+La liste des TDR, l'arbre du PTBA et la fiche d'activité montrent pour chacun trois barres : **engagé,
+mandaté, décaissé**. Le montant du TDR plafonne les engagements qui s'y rattachent. Un TDR avec des engagements
+actifs ne s'annule pas.
+
+**Marchés** : créez-les depuis l'activité ou le menu, franchissez les étapes (lancement, évaluation,
+attribution, exécution) dans l'ordre. Les engagements ne sont possibles qu'après attribution, au profit du
+titulaire, dans la limite du marché et de ses avenants. Le cumul des factures est plafonné.
+
+Rattacher un engagement à un TDR ou à un marché est facultatif ; jamais les deux à la fois.
+
+## 5. La dépense
+
+| Étape | Saisie | Contrôle bloquant |
+|---|---|---|
+| Engagement | ligne et source, montant, objet, bénéficiaire | crédits disponibles ; plafond du TDR ou du marché |
+| Mandat (depuis l'engagement) | montant, service fait (date et constat) | cumul ≤ engagement net |
+| Paiement (depuis le mandat) | montant, mode, compte, référence de transaction | cumul ≤ mandat ; référence unique par compte |
+
+- Les pièces justificatives se joignent sur la fiche ; elles sont conseillées, pas obligatoires.
+- **Dégagement** : libère le reliquat non mandaté d'un engagement.
+- Les **mobilisations** (fonds reçus) informent les rapports ; elles ne bloquent aucun paiement.
+
+### Corriger ou annuler
+- **Modifier** : les plafonds sont revérifiés ; l'ancienne valeur reste dans le journal d'audit. Un montant ne
+  descend pas sous ce qui s'appuie sur lui (mandaté, payé).
+- **Annuler la saisie** : motif obligatoire. La saisie reste visible et ne compte plus. Ordre imposé : paiement,
+  puis mandat, puis engagement.
+- Rien n'est jamais effacé.
+
+## 6. Dépenses hors PTBA
+1. **Lignes et crédits hors PTBA** : les crédits s'appliquent dès l'enregistrement.
+2. **Dépenses hors PTBA** : même chaîne et mêmes contrôles.
+
+Elles n'entrent jamais dans les taux des PTBA. L'inscription au **PIP** reste une information distincte, qui
+sert de filtre.
+
+## 7. Suivi physique
+**PTBA → Suivi physique** : quantités réalisées (ajoutées au cumul), date effective, commentaire, pièce.
+Une erreur s'annule avec un motif. Taux d'une activité = moyenne de ses résultats pondérée par leur poids ;
+taux global = moyenne pondérée par le coût des activités. Les activités sans résultat attendu sont exclues.
+
+## 8. Reporting
+- **Tableau de bord** : cliquez sur un indicateur pour ouvrir son détail.
+- **Situation financière** : filtres et regroupement (direction, PTBA, composante, activité, source, bailleur,
+  exercice, ligne). Chaque total est la somme de son détail.
+- **États et exports** : à l'écran, en Excel et en PDF, avec les mêmes totaux, dont « Budget initial et budget
+  actualisé ».
+
+| Indicateur | Définition |
+|---|---|
+| Disponible | crédits − engagements non annulés (nets des dégagements) |
+| Taux d'engagement, de mandatement, de décaissement | montant cumulé / crédits |
+| « — » | dénominateur nul |
+
+## 9. Audit (administrateur et directeur)
+**Journal d'audit** : qui, quand, quoi, anciennes et nouvelles valeurs, motif ; non modifiable.
+**Parcours d'une dépense** : recherchez une référence ou une transaction, du rattachement au paiement.
+
+## 10. Votre compte
+**Profil** : mot de passe et double authentification par application (facultative). La clé se saisit à la main
+(pas de QR code). En cas de téléphone perdu, contactez l'exploitant. La réinitialisation d'un mot de passe se
+fait par l'administrateur.
+
+**Assistance** : l'administrateur peut ouvrir à la plateforme un accès temporaire en lecture seule
+(Organisation → Accès d'assistance), révocable et journalisé.

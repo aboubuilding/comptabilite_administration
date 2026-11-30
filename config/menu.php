@@ -1,0 +1,58 @@
+<?php
+
+/*
+| Menu horizontal : [libellé, route, paramètres, permission (null = tout utilisateur de l'organisation), icône].
+| Une entrée n'est affichée que si la permission est accordée ; un groupe vide disparaît.
+*/
+return [
+    '' => [
+        ['Tableau de bord', 'tableau-de-bord', [], null, 'speedometer2'],
+    ],
+    'PTBA' => [
+        ['Plans de travail (PTBA)', 'ptbas.index', [], 'ptba.consulter', 'journal-richtext'],
+        ['Créer un PTBA', 'ptbas.create', [], 'ptba.saisir', 'plus-circle'],
+        ['TDR', 'tdrs.index', [], 'tdr.consulter', 'file-earmark-richtext'],
+        ['Activités', 'activites', [], 'ptba.consulter', 'list-task'],
+        ['Suivi physique', 'suivi', [], 'ptba.consulter', 'bar-chart-steps'],
+    ],
+    'Financements' => [
+        ['Financements par source', 'financements', [], 'financements.consulter', 'pie-chart'],
+        ['Bailleurs et partenaires', 'referentiels.index', ['bailleurs'], 'financements.consulter', 'bank'],
+        ['Sources de financement', 'referentiels.index', ['sources'], 'financements.consulter', 'cash-stack'],
+        ['Mobilisations', 'mobilisations.index', [], 'financements.consulter', 'box-arrow-in-down'],
+    ],
+    'Marchés et tiers' => [
+        ['Marchés et commandes', 'marches.index', [], 'marches.consulter', 'file-earmark-text'],
+        ['Livrables', 'livrables.index', [], 'marches.consulter', 'box-seam'],
+        ['Factures', 'factures.index', [], 'marches.consulter', 'receipt'],
+        ['Fournisseurs', 'referentiels.index', ['fournisseurs'], 'fournisseurs.consulter', 'truck'],
+    ],
+    'Exécution' => [
+        ['Engagements', 'engagements.index', [], 'engagements.consulter', 'pen'],
+        ['Mandatements', 'mandatements.index', [], 'mandatements.consulter', 'file-earmark-check'],
+        ['Décaissements', 'decaissements.index', [], 'decaissements.consulter', 'cash-coin'],
+        ['Comptes et caisses', 'referentiels.index', ['comptes-tresorerie'], 'decaissements.consulter', 'wallet2'],
+    ],
+    'Dépenses hors PTBA' => [
+        ['Dépenses hors PTBA', 'engagements.index', ['rattachement' => 'hors_ptba'], 'engagements.consulter', 'bag'],
+        ['Lignes et crédits hors PTBA', 'lignes-hors.index', [], 'hors_ptba.consulter', 'table'],
+        ['Catégories de dépenses', 'referentiels.index', ['categories'], 'hors_ptba.consulter', 'tags'],
+        ['Nomenclature PIP', 'referentiels.index', ['rubriques-pip'], 'hors_ptba.consulter', 'diagram-3'],
+    ],
+    'Reporting' => [
+        ['Situation financière', 'situation', [], 'reporting.consulter', 'graph-up'],
+        ['États et exports', 'etats.index', [], 'reporting.consulter', 'printer'],
+        ['Import Excel d\'un PTBA', 'imports.index', [], 'imports.gerer', 'file-earmark-arrow-up'],
+    ],
+    'Audit' => [
+        ['Journal d\'audit', 'audit.index', [], 'audit.consulter', 'shield-check'],
+        ['Parcours d\'une dépense', 'audit.parcours', [], 'audit.consulter', 'signpost-split'],
+    ],
+    'Administration' => [
+        ['Organisation', 'admin.organisation', [], 'organisation.gerer', 'building'],
+        ['Directions', 'referentiels.index', ['directions'], 'directions.gerer', 'diagram-2'],
+        ['Services', 'referentiels.index', ['services'], 'directions.gerer', 'people'],
+        ['Exercices budgétaires', 'referentiels.index', ['exercices'], 'exercices.gerer', 'calendar3'],
+        ['Utilisateurs', 'admin.utilisateurs.index', [], 'utilisateurs.gerer', 'person-gear'],
+    ],
+];
