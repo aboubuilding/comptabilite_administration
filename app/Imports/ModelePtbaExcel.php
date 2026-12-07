@@ -22,7 +22,7 @@ class ModelePtbaExcel
     private function ecrivain(string $chemin): Writer
     {
         $options = new Options;
-        foreach ([1 => 18, 2 => 12, 3 => 12, 4 => 60, 5 => 18, 6 => 10, 7 => 20, 8 => 14, 9 => 12, 10 => 28, 11 => 12, 12 => 12] as $colonne => $largeur) {
+        foreach ([1 => 18, 2 => 12, 3 => 12, 4 => 60, 5 => 18, 6 => 10, 7 => 20, 8 => 14, 9 => 12, 10 => 28, 11 => 12, 12 => 12, 13 => 40] as $colonne => $largeur) {
             $options->setColumnWidth($largeur, $colonne);
         }
         $writer = new Writer($options);
@@ -55,7 +55,7 @@ class ModelePtbaExcel
         foreach ([
             'Seule la première feuille est importée. Une ligne par élément ; la colonne « Niveau » dit de quoi il s\'agit.',
             'Composante : code, intitulé, « Code parent » vide ou code d\'une composante, budget (vide : calculé d\'après ses activités).',
-            'Activité : code, intitulé, « Code parent » = composante ; responsable, début et fin facultatifs.',
+            'Activité : code, intitulé, « Code parent » = composante ; responsable, début, fin et description facultatifs.',
             'Résultat attendu : « Code parent » = activité, intitulé, unité, cible.',
             'Ligne budgétaire : code, « Code parent » = activité, intitulé, source, montant financé. Une ligne par source. « Budget » = coût prévu (vide : somme des financements).',
             'TDR : « Code parent » = activité, intitulé, budget = montant. Le code est attribué par l\'application.',
@@ -64,6 +64,76 @@ class ModelePtbaExcel
         ] as $ligne) {
             $writer->addRow(Row::fromValues([$ligne]));
         }
+    }
+
+    /**
+     * Modèle au format du ministère (celui de « ptba.xlsx ») : en-tête sur deux lignes, une colonne par source de
+     * financement, indicateurs, période mensuelle et acteurs. Exemple à remplacer ; lu par FormatMinistere.
+     */
+    public function modeleMinistere(): string
+    {
+        $chemin = tempnam(sys_get_temp_dir(), 'modele');
+        $options = new Options;
+        foreach ([1 => 10, 2 => 60, 3 => 8, 4 => 18, 5 => 16, 6 => 16, 7 => 16, 8 => 36, 9 => 30, 10 => 12, 11 => 12, 24 => 16, 25 => 22] as $colonne => $largeur) {
+            $options->setColumnWidth($largeur, $colonne);
+        }
+        $options->setColumnWidthForRange(4, 12, 23);
+        // Colonnes (base 0) : A code, B libellé, C poids, D budget, E-G sources, H résultats, I indicateur, J unité, K cible, L-W mois, X-Y acteurs.
+        foreach ([[4, 6, 6], [11, 22, 6], [23, 24, 6], [0, 24, 1]] as [$de, $a, $rang]) {
+            $options->mergeCells($de, $rang, $a, $rang);
+        }
+        $writer = new Writer($options);
+        $writer->openToFile($chemin);
+        $writer->getCurrentSheet()->setName('PTBA');
+        $gras = (new Style)->setFontBold();
+        $entete = (new Style)->setFontBold()->setBackgroundColor('E3F0E9')->setShouldWrapText();
+        $composante = (new Style)->setFontBold()->setBackgroundColor('CFE3D8');
+        $resultat = (new Style)->setFontBold()->setFontItalic();
+        $annee = now()->year;
+        $mois = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+        $rang = fn (array $valeurs) => array_replace(array_fill(0, 25, ''), $valeurs);
+        $writer->addRow(Row::fromValues($rang([0 => 'INTITULÉ DU PROJET OU DU PROGRAMME']), $gras));
+        $writer->addRow(Row::fromValues($rang([1 => 'Ministère / Institution : ']), $gras));
+        $writer->addRow(Row::fromValues($rang([1 => 'Projet : ']), $gras));
+        $writer->addRow(Row::fromValues($rang([1 => "Plan de travail et budget annuel $annee"]), $gras));
+        $writer->addRow(Row::fromValues([]));
+        $writer->addRow(Row::fromValues($rang([0 => 'Code', 1 => 'Libellés', 2 => 'Poids', 3 => 'Budget prévisionnel', 4 => 'Financement (FCFA)', 7 => 'Résultats',
+            8 => 'Indicateur de mesure', 9 => 'Unité', 10 => 'Valeur cible', 11 => 'Période de réalisation', 23 => 'Acteurs']), $entete));
+        $writer->addRow(Row::fromValues($rang([3 => 'FCFA', 4 => 'ETAT', 5 => 'BAILLEUR 1', 6 => 'BAILLEUR 2'] + array_combine(range(11, 22), $mois)
+            + [23 => 'Responsables', 24 => 'Structures impliquées']), $entete));
+        // Lignes 8 à 13 ; le total renvoie aux activités (lignes 10, 11 et 13).
+        $activite = fn (int $r, string $libelle, array $montants, string $res, string $ind, string $unite, string $cible, array $coches, string $resp) => Row::fromValues($rang(
+            [1 => $libelle, 2 => "=D$r/D\$14", 3 => "=SUM(E$r:G$r)", 4 => $montants[0], 5 => $montants[1], 6 => $montants[2], 7 => $res, 8 => $ind, 9 => $unite, 10 => $cible, 23 => $resp]
+            + array_fill_keys(array_map(fn ($m) => 10 + $m, $coches), 'x')));
+        $writer->addRow(Row::fromValues($rang([1 => 'Composante 1 : Renforcement des capacités (EXEMPLE)']), $composante));
+        $writer->addRow(Row::fromValues($rang([1 => 'Résultat 1.1 Les capacités des agents sont renforcées', 3 => '=D10+D11']), $resultat));
+        $writer->addRow($activite(10, 'Activité 1.1.1 : Former les agents à la gestion axée sur les résultats', [5000000, 10000000, 0],
+            'Agents formés', "Nombre d'agents formés\nNombre de sessions", "Nombre\nNombre", "60\n3", [2, 3, 4], 'DPSE'));
+        $writer->addRow($activite(11, 'Activité 1.1.2 : Acquérir du matériel informatique', [8000000, 0, 0],
+            'Matériel acquis', "Nombre d'ordinateurs", 'Nombre', '20', [6], 'DAF'));
+        $writer->addRow(Row::fromValues($rang([1 => 'Composante 2 : Gestion du projet (EXEMPLE)']), $composante));
+        $writer->addRow($activite(13, 'Activité 2.1.1 : Missions de suivi', [3000000, 0, 0], 'Missions réalisées', 'Nombre de missions', 'Nombre', '4', [3, 6, 9, 12], 'UGP'));
+        $writer->addRow(Row::fromValues($rang([0 => 'Total général', 2 => '=D14/D14', 3 => '=D10+D11+D13', 4 => '=E10+E11+E13', 5 => '=F10+F11+F13', 6 => '=G10+G11+G13']), $entete));
+
+        $writer->addNewSheetAndMakeItCurrent()->setName('Aide');
+        foreach ([
+            'Seule la première feuille est importée. Choisissez le PTBA destinataire au téléversement : l\'année du fichier doit être la sienne.',
+            'En-tête (deux lignes) : gardez les intitulés « Code », « Libellés », « Budget prévisionnel », « Financement », « Résultats », « Indicateur de mesure », « Unité », « Valeur cible », « Période de réalisation », « Acteurs ».',
+            'Financement : une colonne par source. Sous « Financement », écrivez le code ou le libellé d\'une source active de l\'application (ex. ETAT, PNUD ; « PNUD (Don) » est accepté). Ajoutez ou retirez des colonnes au besoin.',
+            '« Composante 2 : intitulé » crée la composante C2 ; son budget est calculé d\'après ses activités.',
+            '« Résultat 2.1 … » sert à la présentation : il n\'est pas importé, ses activités sont rattachées à la composante.',
+            '« Activité 2.1.1 : intitulé » crée l\'activité A2.1.1 et sa ligne budgétaire L2.1.1, avec un crédit par source non nulle.',
+            'Budget prévisionnel : contrôlé ; il doit égaler la somme des financements de la ligne. Le « Total général » doit égaler la somme des activités.',
+            'Indicateur, unité, cible : un résultat attendu par indicateur. Plusieurs indicateurs dans une cellule : un par ligne (Alt+Entrée), unités et cibles dans le même ordre.',
+            'Période de réalisation : cochez les mois (x). Premier et dernier mois cochés = début et fin de l\'activité.',
+            'Résultats et Acteurs vont dans la description de l\'activité. Poids et colonne Code sont facultatifs.',
+            'Rien n\'est enregistré avant « Importer » : la prévisualisation signale chaque erreur avec son numéro de ligne Excel.',
+        ] as $ligne) {
+            $writer->addRow(Row::fromValues([$ligne]));
+        }
+        $writer->close();
+
+        return $chemin;
     }
 
     /** Modèle vide accompagné d'un exemple. */
@@ -109,6 +179,7 @@ class ModelePtbaExcel
                     'budget' => self::nombre($estActivite ? $b['figures']['cout'] : $n->budget),
                     'responsable' => $estActivite ? (string) $n->responsable?->email : '',
                     'debut' => (string) $n->date_debut?->format('d/m/Y'), 'fin' => (string) $n->date_fin?->format('d/m/Y'),
+                    'description' => $estActivite ? self::texte($n->description) : '',
                 ]), $estActivite ? $activite : $composante));
                 foreach ($b['resultats'] as $r) {
                     $writer->addRow(Row::fromValues(self::rang(['niveau' => 'Résultat attendu', 'parent' => self::texte($n->code), 'libelle' => self::texte($r['libelle']),

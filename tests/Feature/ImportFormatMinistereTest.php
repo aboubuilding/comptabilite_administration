@@ -1,0 +1,146 @@
+<?php
+
+use App\Imports\FormatMinistere;
+use App\Imports\ImportPtbaService;
+use App\Imports\ModelePtbaExcel;
+use App\Models as M;
+use App\Services\Ptba\PtbaService;
+use App\Support\Tenancy\Tenant;
+use Illuminate\Http\UploadedFile;
+use OpenSpout\Common\Entity\Row;
+use OpenSpout\Writer\XLSX\Writer;
+use Tests\Support\Monde;
+
+beforeEach(function () {
+    $this->m = Monde::creer();
+    $u = $this->m->u['compta'];
+    $this->cible = app(PtbaService::class)->creer(['exercice_id' => $this->m->exercice->id, 'direction_id' => $this->m->direction->id, 'responsable_id' => $u->id,
+        'code' => 'P-TERROIRS', 'intitule' => 'Terroirs villageois'], $u);
+});
+
+/**
+ * Classeur au format du ministère, disposé comme « ptba.xlsx » : titre, en-tête sur deux lignes (colonnes A à Y),
+ * composantes, résultats, activités, total. $corps : liste de [libellé, budget, PNUD, Etat, résultats, indicateur, unité, cible, mois cochés, responsables, structures].
+ */
+function classeurMinistere(array $corps, ?string $total = null, ?int $annee = null): UploadedFile
+{
+    $chemin = tempnam(sys_get_temp_dir(), 'min').'.xlsx';
+    $w = new Writer;
+    $w->openToFile($chemin);
+    $rang = fn (array $v) => Row::fromValues(array_replace(array_fill(0, 25, ''), $v));
+    $w->addRow($rang([0 => 'APPUI AU DÉVELOPPEMENT DES TERROIRS']));
+    $w->addRow($rang([1 => 'Plan de travail et budget annuel '.($annee ?? date('Y'))]));
+    $w->addRow(Row::fromValues([]));
+    $w->addRow($rang([0 => 'Code ', 1 => 'Libellés', 2 => 'Poids', 3 => 'Budget prévisionnel', 5 => 'Financement (FCFA)', 7 => 'Résultats', 8 => 'Indicateur de mesure',
+        9 => 'Unité', 10 => 'Valeur cible', 11 => 'Période de réalisation', 23 => 'Acteurs']));
+    $w->addRow($rang([3 => 'FCFA', 4 => 'Devise', 5 => 'PNUD (Don)', 6 => 'Etat', 23 => 'Responsables', 24 => 'Structures impliquées']
+        + array_combine(range(11, 22), ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'])));
+    foreach ($corps as $l) {
+        $l = array_pad($l, 11, '');
+        $w->addRow($rang([1 => $l[0], 3 => $l[1], 5 => $l[2], 6 => $l[3], 7 => $l[4], 8 => $l[5], 9 => $l[6], 10 => $l[7], 23 => $l[9], 24 => $l[10]]
+            + array_fill_keys(array_map(fn ($m) => 10 + $m, $l[8] ?: []), 'x')));
+    }
+    if ($total !== null) {
+        $w->addRow($rang([0 => 'Total général', 3 => $total]));
+    }
+    $w->addRow($rang([1 => 'Le Coordonnateur', 3 => 'Le Directeur']));
+    $w->close();
+
+    return new UploadedFile($chemin, 'ptba.xlsx', null, null, true);
+}
+
+function corpsTerroirs(): array
+{
+    return [
+        ['Composante 2 : Amélioration de la couverture forestière'],
+        ['Résultat 2.1 La couverture forestière est améliorée', 312000000],
+        ['Activité 2.1.1 : Création des plantations communales', 50000000, 50000000, 0, 'Plantations créées', 'Superficie de plantation', 'ha', 35, [3, 4, 5], 'MERF', 'PNUD'],
+        ['Activité 2.1.2 : Appui à la surveillance environnementale', 262000000, 12000000, 250000000, 'Surveillance assurée',
+            "Nombre d'équipements\n\nNombre de campagnes", "Nombre\n\nNombre", "2\n\n3", [], 'MERF'],
+        ['Composante 4 : Gestion du projet'],
+        ['Résultat 4. Fonctionnement de l\'unité de coordination', 38000000],
+        ['Activité 4.1.1 :Complément de salaire', 38000000, '', 38000000, 'Salaires complétés', 'Nombre de personnes', 'Nombre', 5, [1, 12], 'MERF', 'MEF'],
+    ];
+}
+
+it('reconnaît le format ministère et le traduit en composantes, activités, lignes et résultats', function () {
+    $service = app(ImportPtbaService::class);
+    $import = $service->televerser($this->cible, classeurMinistere(corpsTerroirs(), '350000000'), $this->m->u['compta']);
+    $erreurs = $import->lignes()->get()->pluck('erreurs')->flatten()->all();
+    expect($import->format)->toBe(FormatMinistere::FORMAT)
+        ->and($import->statut)->toBe('pret', json_encode([$import->rapport['erreurs_globales'], $erreurs], JSON_UNESCAPED_UNICODE))
+        ->and($import->rapport['compte'])->toEqual(['composante' => 2, 'activite' => 3, 'ligne' => 4, 'resultat' => 4])
+        ->and($import->rapport['par_source'])->toBe(['ETAT' => '288000000.00', 'PNUD' => '62000000.00'])
+        ->and($import->lignes()->first()->numero)->toBe(6); // numéro de ligne Excel, lignes vides comprises
+
+    $service->importer($import, $this->m->u['compta']);
+    $ptba = $this->cible->fresh();
+    expect($ptba->versionCourante()->budget_total)->toBe('350000000.00')
+        ->and($this->m->noeud($ptba, 'C2')->budget)->toBe('312000000.00')
+        ->and($this->m->noeud($ptba, 'C4')->budget)->toBe('38000000.00');
+
+    $a = $this->m->noeud($ptba, 'A2.1.1');
+    expect($a->libelle)->toBe('Création des plantations communales')
+        ->and($a->date_debut->format('m-d'))->toBe('03-01')->and($a->date_fin->format('m-d'))->toBe('05-31')
+        ->and($a->description)->toContain('Plantations créées')->toContain('Responsables : MERF')->toContain('Structures impliquées : PNUD')
+        ->and($this->m->noeud($ptba, 'A4.1.1')->date_fin->format('m-d'))->toBe('12-31');
+
+    // Une ligne par activité, un crédit par source non nulle.
+    $ligne = M\LigneBudgetaire::where('code', 'L2.1.2')->firstOrFail();
+    $credits = M\Credit::where('ligne_budgetaire_id', $ligne->id)->get()->mapWithKeys(fn ($c) => [$c->source->code => $c->montant])->sortKeys()->all();
+    expect($credits)->toBe(['ETAT' => '250000000.00', 'PNUD' => '12000000.00']);
+
+    // Un résultat attendu par indicateur, unités et cibles dans le même ordre.
+    $resultats = M\Indicateur::where('ptba_id', $ptba->id)->orderBy('id')->get()->map(fn ($i) => [$i->libelle, $i->unite]);
+    expect($resultats->all())->toContain(["Nombre d'équipements", 'Nombre'], ['Nombre de campagnes', 'Nombre'], ['Superficie de plantation', 'ha'])
+        ->and(M\PtbaElement::where('ptba_id', $ptba->id)->count())->toBe(5); // les lignes « Résultat » ne sont pas importées
+});
+
+it('bloque un fichier dont les montants ne se recoupent pas, sans rien écrire', function () {
+    $corps = corpsTerroirs();
+    $corps[2][1] = 51000000; // budget prévisionnel différent de PNUD + État
+    $import = app(ImportPtbaService::class)->televerser($this->cible, classeurMinistere($corps, '360000000'), $this->m->u['compta']);
+    $erreurs = $import->lignes()->get()->mapWithKeys(fn ($l) => [$l->numero.$l->donnees['type'] => implode(' ', $l->erreurs)]);
+    expect($import->statut)->toBe('en_erreur')
+        ->and($erreurs['8activite'])->toContain('différent de la somme des financements')
+        ->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Total général du fichier')
+        ->and(M\PtbaElement::where('ptba_id', $this->cible->id)->count())->toBe(0);
+});
+
+it('signale une source inconnue, un montant illisible, une ligne financée non reconnue et une autre année', function () {
+    $corps = corpsTerroirs();
+    $corps[3][3] = 'deux cents';
+    $corps[] = ['Appui divers sans préfixe', 1000, '', 1000];
+    M\SourceFinancement::where('code', 'PNUD')->update(['actif' => false]);
+    $import = app(ImportPtbaService::class)->televerser($this->cible, classeurMinistere($corps, null, (int) date('Y') - 1), $this->m->u['compta']);
+    $texte = $import->lignes()->get()->pluck('erreurs')->flatten()->implode(' ');
+    expect($import->statut)->toBe('en_erreur')
+        ->and($texte)->toContain('Aucune source de financement active ne correspond à la colonne « PNUD (Don) »')
+        ->toContain('« deux cents » n\'est pas un montant')->toContain('Ligne financée non reconnue')
+        ->and(implode(' ', $import->rapport['erreurs_globales']))->toContain("indique l'année ".(date('Y') - 1));
+});
+
+it('lit les intitulés du format ministère', function () {
+    expect(FormatMinistere::lireLibelle('Activité 4.1.6 Missions de suivi du projet '))->toBe(['activite', '4.1.6', 'Missions de suivi du projet'])
+        ->and(FormatMinistere::lireLibelle('Résultat 4. Fonctionnement'))->toBe(['resultat', '4', 'Fonctionnement'])
+        ->and(FormatMinistere::lireLibelle('Composante 2 : Gestion'))->toBe(['composante', '2', 'Gestion'])
+        ->and(FormatMinistere::lireLibelle('PTF = Partenaire technique')[0])->toBeNull()
+        ->and(FormatMinistere::source('PNUD (Don)', M\SourceFinancement::all())?->code)->toBe('PNUD')
+        ->and(FormatMinistere::source('Etat', M\SourceFinancement::all())?->code)->toBe('ETAT');
+});
+
+it('propose le modèle au format ministère, réimportable une fois les colonnes de bailleurs adaptées', function () {
+    $this->actingAs($this->m->u['compta'])->get('/imports/modele')->assertOk()->assertDownload('modele-ptba.xlsx');
+    $this->actingAs($this->m->u['compta'])->get('/imports/modele?format=detaille')->assertOk()->assertDownload('modele-ptba-detaille.xlsx');
+
+    Tenant::definir($this->m->org->id);
+    // Le modèle cite « BAILLEUR 1 » et « BAILLEUR 2 » : on les crée, comme le ferait l'utilisateur.
+    foreach (['BAILLEUR 1', 'BAILLEUR 2'] as $code) {
+        M\SourceFinancement::create(['code' => $code, 'libelle' => $code, 'type' => 'bailleur']);
+    }
+    $chemin = app(ModelePtbaExcel::class)->modeleMinistere();
+    $import = app(ImportPtbaService::class)->televerser($this->cible, new UploadedFile($chemin, 'modele.xlsx', null, null, true), $this->m->u['compta']);
+    expect($import->format)->toBe(FormatMinistere::FORMAT)
+        ->and($import->statut)->toBe('pret', json_encode([$import->rapport['erreurs_globales'], $import->lignes()->get()->pluck('erreurs')->filter()->values()], JSON_UNESCAPED_UNICODE))
+        ->and($import->rapport['total_finance'])->toBe('26000000.00');
+});

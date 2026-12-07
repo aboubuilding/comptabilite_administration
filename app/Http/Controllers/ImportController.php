@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\StatutPtba;
+use App\Imports\FormatMinistere;
 use App\Imports\ImportPtbaService;
 use App\Models\Import;
 use App\Models\Ptba;
@@ -26,9 +27,11 @@ class ImportController extends Controller
         ]);
     }
 
-    public function modele()
+    public function modele(Request $request)
     {
-        return response()->download($this->service->modele(), 'modele-ptba.xlsx')->deleteFileAfterSend();
+        $detaille = $request->query('format') === 'detaille';
+
+        return response()->download($this->service->modele($detaille ? 'detaille' : FormatMinistere::FORMAT), $detaille ? 'modele-ptba-detaille.xlsx' : 'modele-ptba.xlsx')->deleteFileAfterSend();
     }
 
     public function televerser(Request $request)

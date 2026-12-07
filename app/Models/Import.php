@@ -10,7 +10,7 @@ class Import extends Modele
 
     protected $table = 'imports';
 
-    protected $casts = ['entetes' => 'array', 'correspondance' => 'array', 'rapport' => 'array', 'importe_le' => 'datetime'];
+    protected $casts = ['entetes' => 'array', 'correspondance' => 'array', 'controles' => 'array', 'rapport' => 'array', 'importe_le' => 'datetime'];
 
     public function ptba()
     {

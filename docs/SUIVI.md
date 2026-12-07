@@ -31,6 +31,16 @@ Elles remplacent les points contraires du cahier des charges et de `CONCEPTION.m
 | Hors PTBA | « PIP » retiré de la désignation ; l'information PIP reste un filtre |
 | Profils | Administrateur (tout, dans son organisation), Directeur (consulte), Comptable (consulte et saisit). Isolation et Super Administrateur conservés |
 
+## Demandes et décisions du 2026-12-07
+| Sujet | Décision |
+|---|---|
+| Données de démonstration | `db:seed` charge `DemoSeeder` si `SEED_DEMO=true` (défaut de `.env.example`), jamais en production |
+| Import au format ministère (`ptba.xlsx`) | reconnu automatiquement, en plus du format détaillé |
+| Niveau « Résultat » du fichier | ignoré : les activités vont dans la composante (choix de l'utilisateur) |
+| Colonnes de financement | reliées à une source existante par code ou libellé ; sinon erreur, pas de création automatique |
+| Lignes budgétaires | une par activité, un crédit par source non nulle |
+| Indicateurs | un résultat attendu par indicateur ; résultats et acteurs en description ; mois cochés → dates |
+
 ## Conséquences à connaître
 - Plus de séparation des tâches : une même personne saisit un engagement, son mandat et son paiement.
 - La pièce du service fait et la preuve de paiement ne sont plus obligatoires.
@@ -56,7 +66,8 @@ Elles remplacent les points contraires du cahier des charges et de `CONCEPTION.m
 
 ## Limites connues
 - Apache et `http://gestion-ptba.test` non configurés ni testés (essais via `artisan serve`) ; Chromium seul.
-- Import : ajout seulement ; marchés, programmation mensuelle et dépenses non importés.
+- Import : ajout seulement ; marchés, programmation mensuelle et dépenses non importés. Format ministère : une
+  formule sans valeur enregistrée (fichier non enregistré par un tableur) est signalée, jamais lue comme 0.
 - Les graphiques ne sont pas cliquables ; les indicateurs chiffrés le sont.
 - Pas de courriels, ni réinitialisation de mot de passe en libre-service, ni QR code TOTP.
 - Aucun test de charge ; tableau de bord, arbre du PTBA et listes calculent à la demande.

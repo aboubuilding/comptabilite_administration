@@ -1,12 +1,13 @@
 <x-layouts.app titre="Import Excel d'un PTBA">
     <x-slot:actions>
-        <a class="btn btn-sm btn-outline-primary" href="{{ route('imports.modele') }}"><i aria-hidden="true" class="bi bi-download"></i> Télécharger le modèle</a>
+        <a class="btn btn-sm btn-outline-primary" href="{{ route('imports.modele') }}"><i aria-hidden="true" class="bi bi-download"></i> Modèle PTBA (format ministère)</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ route('imports.modele', ['format' => 'detaille']) }}"><i aria-hidden="true" class="bi bi-download"></i> Modèle détaillé</a>
         @if ($cibles->isNotEmpty())<x-bouton-modale cible="televerser-import" icone="file-earmark-arrow-up">Téléverser un fichier</x-bouton-modale>@endif
     </x-slot:actions>
     @if ($cibles->isEmpty())
         <div class="alert alert-light border">Aucun PTBA en cours : créez d'abord un PTBA.</div>
     @else
-        <div class="alert alert-light border small"><i aria-hidden="true" class="bi bi-info-circle"></i> Le fichier suit la déclinaison composantes → activités → résultats attendus, lignes budgétaires et TDR : c'est le format du modèle et de l'export d'un PTBA. Rien n'est enregistré avant « Importer ».</div>
+        <div class="alert alert-light border small"><i aria-hidden="true" class="bi bi-info-circle"></i> Deux formats sont reconnus automatiquement : le <strong>format ministère</strong> (composantes, résultats, activités, une colonne par source de financement, indicateurs, mois, acteurs : voir le modèle et sa feuille « Aide ») et le <strong>format détaillé</strong> de l'export d'un PTBA (lignes budgétaires et TDR). Rien n'est enregistré avant « Importer ».</div>
         <x-modale modale-id="televerser-import" titre="Téléverser un fichier" icone="file-earmark-arrow-up" :action="route('imports.store')" fichiers bouton="Contrôler le fichier" icone-bouton="search">
             <x-champ nom="ptba_id" libelle="PTBA destinataire" :options="$cibles" :valeur="$cible" requis />
             <x-champ nom="fichier" libelle="Classeur .xlsx (5 Mo)" type="file" requis accept=".xlsx" />

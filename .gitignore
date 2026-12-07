@@ -30,3 +30,6 @@ Thumbs.db
 /test-results
 /e2e/.auth
 /storage/sauvegardes
+
+# Fichiers de verrou d'Excel / Office
+~$*

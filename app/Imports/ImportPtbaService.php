@@ -22,11 +22,15 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Reader\XLSX\Options;
 use OpenSpout\Reader\XLSX\Reader;
 
 /**
- * Import d'un PTBA au format hiérarchique (composantes, activités, résultats attendus, lignes, TDR),
- * identique à l'export. Rien n'est écrit avant « Importer », et l'import est tout ou rien.
+ * Import d'un PTBA. Deux formats sont reconnus :
+ * - détaillé (colonne « Niveau ») : composantes, activités, résultats attendus, lignes, TDR ; c'est le format de l'export ;
+ * - ministère (modèle « ptba.xlsx ») : traduit en format détaillé par FormatMinistere.
+ * Rien n'est écrit avant « Importer », et l'import est tout ou rien.
  */
 class ImportPtbaService
 {
@@ -36,8 +40,11 @@ class ImportPtbaService
     public const COLONNES = [
         'niveau' => 'Niveau', 'code' => 'Code', 'parent' => 'Code parent', 'libelle' => 'Intitulé', 'budget' => 'Budget (FCFA)',
         'source' => 'Source', 'montant' => 'Montant financé (FCFA)', 'unite' => 'Unité', 'cible' => 'Cible',
-        'responsable' => 'Courriel du responsable', 'debut' => 'Début', 'fin' => 'Fin',
+        'responsable' => 'Courriel du responsable', 'debut' => 'Début', 'fin' => 'Fin', 'description' => 'Description',
     ];
+
+    /** Anomalie relevée à la lecture d'un classeur au format ministère, reportée sur sa ligne. */
+    private const ANOMALIE = 'anomalie';
 
     /** type interne => libellé de la colonne « Niveau » */
     public const NIVEAUX = [
@@ -45,7 +52,7 @@ class ImportPtbaService
         'ligne' => 'Ligne budgétaire', 'tdr' => 'TDR', 'marche' => 'Marché',
     ];
 
-    public function __construct(private readonly StructurePtbaService $structure, private readonly TdrService $tdrs, private readonly ModelePtbaExcel $classeur) {}
+    public function __construct(private readonly StructurePtbaService $structure, private readonly TdrService $tdrs, private readonly ModelePtbaExcel $classeur, private readonly FormatMinistere $ministere) {}
 
     private function exigerCible(Ptba $ptba, User $user): PtbaVersion
     {
@@ -56,27 +63,57 @@ class ImportPtbaService
         return $version;
     }
 
-    public function modele(): string
+    public function modele(string $format = FormatMinistere::FORMAT): string
     {
-        return $this->classeur->modele();
+        return $format === FormatMinistere::FORMAT ? $this->classeur->modeleMinistere() : $this->classeur->modele();
     }
 
-    /** @return list<list<string>> lignes de la première feuille */
+    /**
+     * Valeur d'une cellule en texte. Une formule donne la valeur calculée enregistrée par Excel. Un fichier écrit
+     * sans calcul n'enregistre aucune valeur, que le lecteur rend comme 0 : une formule qui vaut 0 reste donc
+     * écrite telle quelle, pour qu'un montant inconnu soit signalé et jamais compté pour zéro.
+     */
+    private static function valeur(Cell $cellule): string
+    {
+        $v = $cellule->getValue();
+        if ($cellule instanceof Cell\FormulaCell) {
+            $calcule = $cellule->getComputedValue();
+            $v = $calcule === null || $calcule === '' || (is_numeric($calcule) && (float) $calcule === 0.0) ? $v : $calcule;
+        }
+
+        return match (true) {
+            $v instanceof \DateTimeInterface => $v->format('d/m/Y'),
+            is_float($v) => Argent::normaliser($v) ?? (string) $v,
+            is_string($v) => trim($v),
+            is_scalar($v) => (string) $v,
+            default => '',
+        };
+    }
+
+    /** @return array<int, list<string>> lignes de la première feuille, par numéro de ligne Excel */
     private function lire(string $chemin): array
     {
-        $reader = new Reader;
+        $options = new Options;
+        $options->SHOULD_PRESERVE_EMPTY_ROWS = true; // les numéros de ligne affichés sont ceux d'Excel
+        $reader = new Reader($options);
         $lignes = [];
         try {
             $reader->open(Storage::disk('local')->path($chemin));
             foreach ($reader->getSheetIterator() as $feuille) {
-                foreach ($feuille->getRowIterator() as $row) {
-                    $lignes[] = array_map(fn ($v) => match (true) {
-                        $v instanceof \DateTimeInterface => $v->format('d/m/Y'),
-                        is_float($v) => Argent::normaliser($v) ?? (string) $v,
-                        is_string($v) => trim($v),
-                        default => (string) $v,
-                    }, $row->toArray());
-                    RegleMetier::si(count($lignes) > self::MAX_LIGNES + 1, 'Le fichier dépasse '.self::MAX_LIGNES.' lignes.');
+                $remplies = 0;
+                $vides = 0;
+                foreach ($feuille->getRowIterator() as $numero => $row) {
+                    $valeurs = array_map(self::valeur(...), $row->getCells());
+                    if (implode('', $valeurs) === '') {
+                        if (++$vides > 1000) {
+                            break; // lignes vides mises en forme en fin de feuille
+                        }
+
+                        continue;
+                    }
+                    $vides = 0;
+                    $lignes[$numero] = $valeurs;
+                    RegleMetier::si(++$remplies > self::MAX_LIGNES + 1, 'Le fichier dépasse '.self::MAX_LIGNES.' lignes.');
                 }
                 break;
             }
@@ -90,7 +127,7 @@ class ImportPtbaService
         return $lignes;
     }
 
-    private static function cle(string $s): string
+    public static function cle(string $s): string
     {
         return preg_replace('/[^a-z0-9]/', '', Str::lower(Str::ascii($s)));
     }
@@ -101,24 +138,38 @@ class ImportPtbaService
         RegleMetier::si(strtolower($fichier->getClientOriginalExtension()) !== 'xlsx', 'Seul le format .xlsx est accepté.');
         $chemin = $fichier->storeAs('organisations/'.Tenant::exiger().'/imports', Str::uuid().'.xlsx', 'local');
         $lignes = $this->lire($chemin);
-        RegleMetier::si(count($lignes) < 2, 'Le fichier ne contient aucune ligne de données.');
-        $entetes = array_map('strval', $lignes[0]);
-        $correspondance = [];
-        foreach (self::COLONNES as $champ => $libelle) {
-            foreach ($entetes as $i => $e) {
-                if (self::cle($e) === self::cle($libelle)) {
-                    $correspondance[$champ] = $i;
-                    break;
+        $controles = [];
+        if ($carte = FormatMinistere::reconnaitre($lignes)) {
+            $format = FormatMinistere::FORMAT;
+            ['rangs' => $traduits, 'controles' => $controles] = $this->ministere->convertir($lignes, $carte, $ptba, SourceFinancement::where('actif', true)->get());
+            RegleMetier::si($traduits === [], 'Aucune composante ni activité reconnue sous l\'en-tête « Code | Libellés | … » du fichier.');
+            $champs = [...array_keys(self::COLONNES), self::ANOMALIE];
+            $entetes = array_values(self::COLONNES);
+            $correspondance = array_flip($champs);
+            $rangs = array_map(fn ($r) => ['numero' => $r['numero'], 'brut' => array_map(fn ($c) => (string) ($r['valeurs'][$c] ?? ''), $champs)], $traduits);
+        } else {
+            $format = 'detaille';
+            $numeros = array_keys($lignes);
+            RegleMetier::si(count($numeros) < 2, 'Le fichier ne contient aucune ligne de données.');
+            $entetes = array_map('strval', $lignes[$numeros[0]]);
+            $correspondance = [];
+            foreach (self::COLONNES as $champ => $libelle) {
+                foreach ($entetes as $i => $e) {
+                    if (self::cle($e) === self::cle($libelle)) {
+                        $correspondance[$champ] = $i;
+                        break;
+                    }
                 }
             }
+            $manquantes = array_diff_key(array_intersect_key(self::COLONNES, array_flip(['niveau', 'code', 'parent', 'libelle'])), $correspondance);
+            RegleMetier::si($manquantes !== [], 'Format non reconnu. Colonnes absentes : '.implode(', ', $manquantes)
+                .'. Partez du modèle (format ministère « Code | Libellés | … | Financement ») ou d\'un PTBA exporté.');
+            $rangs = array_map(fn ($n) => ['numero' => $n, 'brut' => array_values($lignes[$n])], array_slice($numeros, 1));
         }
-        $manquantes = array_diff_key(array_intersect_key(self::COLONNES, array_flip(['niveau', 'code', 'parent', 'libelle'])), $correspondance);
-        RegleMetier::si($manquantes !== [], 'Colonnes absentes : '.implode(', ', $manquantes).'. Partez du modèle ou d\'un PTBA exporté.');
-        $import = Import::create(['ptba_id' => $ptba->id, 'user_id' => $user->id, 'nom_fichier' => mb_substr($fichier->getClientOriginalName(), 0, 255), 'chemin' => $chemin, 'entetes' => $entetes, 'correspondance' => $correspondance, 'statut' => 'televerse']);
-        foreach (array_slice($lignes, 1) as $i => $valeurs) {
-            if (implode('', $valeurs) !== '') {
-                ImportLigne::create(['import_id' => $import->id, 'numero' => $i + 2, 'brut' => array_values($valeurs)]);
-            }
+        $import = Import::create(['ptba_id' => $ptba->id, 'user_id' => $user->id, 'nom_fichier' => mb_substr($fichier->getClientOriginalName(), 0, 255), 'chemin' => $chemin,
+            'format' => $format, 'entetes' => $entetes, 'correspondance' => $correspondance, 'controles' => $controles, 'statut' => 'televerse']);
+        foreach ($rangs as $r) {
+            ImportLigne::create(['import_id' => $import->id, 'numero' => $r['numero'], 'brut' => $r['brut']]);
         }
         $this->analyser($import, $majBudget, $user);
 
@@ -156,7 +207,7 @@ class ImportPtbaService
         $donnees = [];
         foreach ($lignes as $l) {
             $d = [];
-            foreach (array_keys(self::COLONNES) as $champ) {
+            foreach ([...array_keys(self::COLONNES), self::ANOMALIE] as $champ) {
                 $d[$champ] = isset($import->correspondance[$champ]) ? trim((string) ($l->brut[$import->correspondance[$champ]] ?? '')) : '';
             }
             $d['type'] = $types[self::cle($d['niveau'])] ?? null;
@@ -175,7 +226,10 @@ class ImportPtbaService
             $requis = fn (string ...$champs) => collect($champs)->filter(fn ($c) => $d[$c] === '')->each(function ($c) use (&$erreurs) {
                 $erreurs[] = self::COLONNES[$c].' : valeur obligatoire.';
             });
-            foreach (['code' => 40, 'parent' => 40, 'libelle' => 255, 'unite' => 60] as $champ => $max) {
+            if ($d[self::ANOMALIE] !== '') {
+                $erreurs[] = $d[self::ANOMALIE];
+            }
+            foreach (['code' => 40, 'parent' => 40, 'libelle' => 255, 'unite' => 60, 'description' => 5000] as $champ => $max) {
                 if (mb_strlen($d[$champ]) > $max) {
                     $erreurs[] = self::COLONNES[$champ].' : texte trop long.';
                 }
@@ -254,7 +308,7 @@ class ImportPtbaService
         }
 
         $lignes = $import->lignes()->get();
-        $globales = [];
+        $globales = $import->controles ?? [];
         $parSource = [];
         $couts = [];
         foreach ($lignes->filter(fn ($l) => $l->donnees['type'] === 'ligne')->groupBy(fn ($l) => $l->donnees['code']) as $code => $groupe) {
@@ -329,7 +383,8 @@ class ImportPtbaService
         // 2. Activités.
         foreach ($d->where('type', 'activite') as $a) {
             $ids[$a['code']] ??= $this->structure->ajouterElement($version, TypeElement::Activite, $ids[$a['parent']] ?? null, [
-                'code' => $a['code'], 'libelle' => $a['libelle'], 'date_debut' => $a['debut_n'], 'date_fin' => $a['fin_n'], 'responsable_id' => $a['responsable_id']], $user)->ptba_element_id;
+                'code' => $a['code'], 'libelle' => $a['libelle'], 'date_debut' => $a['debut_n'], 'date_fin' => $a['fin_n'], 'responsable_id' => $a['responsable_id'],
+                'description' => ($a['description'] ?? '') ?: null], $user)->ptba_element_id;
         }
         // 3. Lignes budgétaires et crédits.
         foreach ($d->where('type', 'ligne')->groupBy('code') as $code => $groupe) {

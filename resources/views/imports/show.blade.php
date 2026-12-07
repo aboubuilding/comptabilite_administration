@@ -3,6 +3,7 @@
     @php $r = $import->rapport; @endphp
     @if ($r)
         <x-carte titre="Contrôle du fichier">
+            @if ($import->format === \App\Imports\FormatMinistere::FORMAT)<p class="small text-muted mb-2"><i aria-hidden="true" class="bi bi-info-circle"></i> Format ministère : chaque ligne Excel est traduite ci-dessous en composantes, activités, lignes budgétaires (une par activité, un crédit par source) et résultats attendus. Les lignes « Résultat » servent à la présentation et ne sont pas importées.</p>@endif
             <p class="mb-2">@foreach ($r['compte'] ?? [] as $type => $n)<span class="badge text-bg-light border">{{ ImportPtbaService::NIVEAUX[$type] ?? 'Niveau inconnu' }} : {{ $n }}</span> @endforeach</p>
             <div class="row g-2 mb-2">
                 <x-kpi libelle="Total financé" :valeur="\App\Support\Argent::format($r['total_finance'])" /><x-kpi libelle="Coût total des lignes" :valeur="\App\Support\Argent::format($r['total_cout'])" />

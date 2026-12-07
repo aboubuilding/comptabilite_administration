@@ -64,8 +64,27 @@ mensuelle. Plusieurs par activité. La fiche et l'arbre affichent le réalisé e
 ### 3.7 Excel
 - **Exporter en Excel** : feuille « PTBA » (composantes, activités, résultats attendus, lignes par source, TDR ;
   les marchés pour information), feuille « Exécution » (budgets et montants par niveau), feuille « Aide ».
-- **Importer** : partez du modèle ou d'un fichier exporté. Téléversez : le contrôle est immédiat. Si tout est
-  correct, « Importer dans le PTBA » écrit tout ; à la moindre erreur, rien n'est écrit.
+- **Importer** : créez d'abord le PTBA (vide), puis menu Import Excel. Deux formats sont reconnus
+  automatiquement :
+  - **format ministère** (bouton « Modèle PTBA (format ministère) », même présentation que `ptba.xlsx`) :
+    lignes « Composante 2 : … », « Résultat 2.1 … », « Activité 2.1.1 : … », une colonne de financement par
+    source, résultats, indicateurs, unités, cibles, mois de réalisation, acteurs. Correspondances :
+    | Dans le fichier | Dans l'application |
+    |---|---|
+    | Composante 2 | composante C2, budget = somme de ses activités |
+    | Résultat 2.1 | non importé (présentation) ; ses activités vont dans la composante |
+    | Activité 2.1.1 | activité A2.1.1 et ligne budgétaire L2.1.1 (un crédit par source non nulle) |
+    | Colonne « PNUD (Don) », « Etat »… | source dont le code ou le libellé correspond (PNUD, ETAT) |
+    | Indicateur / Unité / Valeur cible | un résultat attendu par indicateur (un par ligne dans la cellule) |
+    | Mois cochés | début et fin de l'activité |
+    | Résultats, Responsables, Structures | description de l'activité |
+    Contrôles : budget prévisionnel = somme des financements, « Total général » = somme des activités, année du
+    fichier = année du PTBA, source connue, aucune ligne financée ignorée.
+  - **format détaillé** (bouton « Modèle détaillé », ou un PTBA exporté) : lignes budgétaires et TDR.
+
+  Téléversez : le contrôle est immédiat, ligne Excel par ligne Excel. Si tout est correct, « Importer dans le
+  PTBA » écrit tout ; à la moindre erreur, rien n'est écrit. Le suivi (TDR, engagements, paiements,
+  réalisations des résultats) se fait ensuite sur les activités et lignes créées.
 - Limites : l'import **ajoute** ; il ne met pas à jour les lignes existantes (une ligne déjà présente est signalée
   en doublon). Les marchés, la programmation mensuelle et les dépenses ne sont pas importés.
 

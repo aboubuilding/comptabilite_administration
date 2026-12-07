@@ -5,9 +5,10 @@ use Database\Seeders\DatabaseSeeder;
 
 it('ne crée aucune donnée quand SEED_DEMO est désactivé', function () {
     config(['app.seed_demo' => false]);
+    $avant = User::count();
     $this->seed(DatabaseSeeder::class);
 
-    expect(User::count())->toBe(0);
+    expect(User::count())->toBe($avant);
 });
 
 it('charge la démonstration quand SEED_DEMO est activé, sans doublon au second passage', function () {
@@ -23,7 +24,8 @@ it('charge la démonstration quand SEED_DEMO est activé, sans doublon au second
 it('refuse la démonstration en production même si SEED_DEMO est activé', function () {
     config(['app.seed_demo' => true]);
     app()->detectEnvironment(fn () => 'production');
+    $avant = User::count();
     app(DatabaseSeeder::class)->run();
 
-    expect(User::count())->toBe(0);
+    expect(User::count())->toBe($avant);
 });
