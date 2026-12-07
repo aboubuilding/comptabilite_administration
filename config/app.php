@@ -85,6 +85,12 @@ return [
     'faker_locale' => env('APP_FAKER_LOCALE', 'en_US'),
 
     /*
+    | Données de démonstration : si vrai, « php artisan db:seed » lance aussi DemoSeeder
+    | (toujours refusé en production).
+    */
+    'seed_demo' => (bool) env('SEED_DEMO', false),
+
+    /*
     |--------------------------------------------------------------------------
     | Encryption Key
     |--------------------------------------------------------------------------

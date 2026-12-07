@@ -27,8 +27,11 @@ npm run build
 ```
 Aucune donnée n'est créée par `migrate`. Ensuite, au choix :
 
-- **Démonstration** : `php artisan db:seed --class=DemoSeeder` ([comptes](COMPTES_DE_TEST.md)).
-- **Usage réel** : `php artisan ptba:super-admin votre@courriel "Votre nom"` (le mot de passe est demandé).
+- **Démonstration** : `php artisan db:seed` charge les données « DÉMO » si `SEED_DEMO=true` dans `.env`
+  (valeur par défaut de `.env.example` ; toujours refusé en production). Équivalent explicite :
+  `php artisan db:seed --class=DemoSeeder`. Base déjà remplie : `php artisan migrate:fresh --seed` (efface tout).
+  [Comptes](COMPTES_DE_TEST.md).
+- **Usage réel** : mettre `SEED_DEMO=false`, puis `php artisan ptba:super-admin votre@courriel "Votre nom"` (le mot de passe est demandé).
   Les organisations s'inscrivent ensuite depuis la page publique et vous les approuvez.
 
 ### Droits MySQL
