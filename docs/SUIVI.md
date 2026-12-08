@@ -2,7 +2,7 @@
 
 ## Refonte demandée le 2026-12-08 (circuits, événements, projets PIP)
 Source : prompt de l'utilisateur du 2026-12-08 (rôle, contraintes, 18 règles métier, lots 0 à 12).
-Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Lots 1, 2 et 3 validés.
+Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Lots 1 à 4 validés.
 Six points contredisent des décisions validées (audit §2, état **C**) : validation, niveau Résultat, statuts du PTBA,
 accès de l'administrateur général, séparation des tâches, jQuery et AJAX.
 
@@ -26,7 +26,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 1 | Organisations, utilisateurs, permissions, isolation, audit | validé le 2026-12-08 (« continuer ») ; branche `lot-1-acces-audit` |
 | 2 | Exercices et projets PIP | validé le 2026-12-08 (« ok je valide ») ; branche `lot-2-projets` |
 | 3 | PTBA, sources de financement, programmation mensuelle | validé le 2026-12-08 (« ok ») ; branche `lot-3-financements` |
-| 4 | Import Excel (réimport sans doublons), export Excel et PDF | livré le 2026-12-08, à valider ; branche `lot-4-import-export` |
+| 4 | Import Excel (réimport sans doublons), export Excel et PDF | validé le 2026-12-08 (« OUI j valide ») ; branche `lot-4-import-export` |
 | 5 | Circuits paramétrables et versionnés | à faire |
 | 6 | Événements d'exécution, pièces, annulations | à faire |
 | 7 | Suivi par activité et source, consolidation, détail au clic | à faire |
@@ -146,7 +146,7 @@ complète, mise à jour de ce fichier.
   d'écriture Excel côté Playwright) ; le format ministère ne porte ni répartition ni programmation financière.
 - Vérifié : Pest 123/123 ; Playwright 19/19.
 
-**Prochaine action :** validation du lot 4 par l'utilisateur, puis plan du lot 5.
+**Prochaine action :** accord de l'utilisateur sur le plan du lot 5 (branche `lot-5-circuits`).
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
