@@ -25,8 +25,15 @@ abstract class Controller
         return $v === 'tous' ? null : ((int) $v ?: self::exerciceActif()?->id);
     }
 
+    /** Réussite : redirection avec message ; en AJAX, le message et l'adresse où aller (le message y est affiché). */
     protected function succes(string $message, ?string $url = null)
     {
+        if (request()->expectsJson()) {
+            session()->flash('succes', $message);
+
+            return response()->json(['message' => $message, 'redirection' => $url ?? url()->previous()]);
+        }
+
         return ($url ? redirect($url) : back())->with('succes', $message);
     }
 }

@@ -6,9 +6,25 @@ use App\Models\JournalAudit;
 use App\Support\Tenancy\Tenant;
 use Illuminate\Database\Eloquent\Model;
 
-/** Journal d'audit en ajout seul. Les secrets et coordonnées bancaires sont masqués. */
+/**
+ * Journal d'audit en ajout seul : qui (et à quel titre), quoi, quand, d'où, par quelle route.
+ * Les secrets et coordonnées bancaires sont masqués.
+ */
 final class Journal
 {
+    /** Entrées écrites pendant la requête en cours (voir JournaliserActions). */
+    private static int $ecritures = 0;
+
+    public static function debuterRequete(): void
+    {
+        self::$ecritures = 0;
+    }
+
+    public static function ecritures(): int
+    {
+        return self::$ecritures;
+    }
+
     private const SENSIBLES = ['password', 'remember_token', 'totp_secret', 'compte_bancaire', 'iban', 'banque', 'numero_compte', 'jeton'];
 
     private const IGNORES = ['created_at', 'updated_at'];
@@ -21,11 +37,13 @@ final class Journal
         ?string $motif = null,
         ?int $organisationId = null,
     ): void {
-        $requete = app()->runningInConsole() ? null : request();
+        $requete = app()->runningInConsole() && ! app()->runningUnitTests() ? null : request();
+        $route = $requete?->route();
 
         JournalAudit::query()->create([
             'organisation_id' => $organisationId ?? Tenant::id() ?? ($objet?->getAttribute('organisation_id')),
             'user_id' => auth()->id(),
+            'par_administrateur_general' => (bool) auth()->user()?->est_super_admin,
             'action' => $action,
             'objet_type' => $objet ? class_basename($objet) : null,
             'objet_id' => $objet?->getKey(),
@@ -34,7 +52,10 @@ final class Journal
             'apres' => self::nettoyer($apres),
             'motif' => $motif,
             'ip' => $requete?->ip(),
+            'methode' => $route ? $requete->method() : null,
+            'route' => $route ? mb_substr((string) ($route->getName() ?? $route->uri()), 0, 120) : null,
         ]);
+        self::$ecritures++;
     }
 
     private static function libelle(Model $m): ?string

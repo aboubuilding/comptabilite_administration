@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\PieceJointe;
 use App\Services\PieceJointeService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 
 class PieceJointeController extends Controller
@@ -22,8 +23,7 @@ class PieceJointeController extends Controller
     /** Téléchargement soumis au droit de consulter le dossier auquel la pièce est rattachée. */
     public function show(Request $request, PieceJointe $piece)
     {
-        $objet = $this->service->objet($piece->objet_type, $piece->objet_id);
-        abort_unless($this->service->peutConsulter($objet, $request->user()), 403);
+        Gate::authorize('view', $piece);
         abort_unless(Storage::disk('local')->exists($piece->chemin), 404, 'Fichier introuvable.');
 
         return Storage::disk('local')->download($piece->chemin, $piece->nom_original);

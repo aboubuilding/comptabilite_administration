@@ -14,6 +14,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $titre }} — {{ config('app.name') }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
@@ -60,10 +61,10 @@
         @endforeach
     </nav>
     <main class="contenu">
-        @if (\App\Support\Tenancy\Tenant::lectureSeule())
-            <div class="alert alert-warning d-flex justify-content-between align-items-center">
-                <span><i aria-hidden="true" class="bi bi-eye"></i> Accès d'assistance en <strong>lecture seule</strong>, accordé par l'organisation et journalisé.</span>
-                <form method="POST" action="{{ route('plateforme.assistance.quitter') }}">@csrf @method('DELETE')<button class="btn btn-sm btn-warning"><i aria-hidden="true" class="bi bi-box-arrow-left"></i> Quitter</button></form>
+        @if ($utilisateur->est_super_admin && $organisation)
+            <div class="alert alert-warning d-flex justify-content-between align-items-center gap-2" data-testid="bandeau-administrateur-general">
+                <span><i aria-hidden="true" class="bi bi-person-gear"></i> Vous agissez dans <strong>{{ $organisation->nom }}</strong> en tant qu'administrateur général. Toutes vos actions sont journalisées.</span>
+                <form method="POST" action="{{ route('plateforme.organisations.quitter') }}">@csrf @method('DELETE')<button class="btn btn-sm btn-warning"><i aria-hidden="true" class="bi bi-box-arrow-left"></i> Quitter l'organisation</button></form>
             </div>
         @endif
         @if ($fil)

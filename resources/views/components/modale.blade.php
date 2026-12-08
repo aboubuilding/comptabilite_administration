@@ -1,12 +1,12 @@
 {{-- Fenêtre modale portant un formulaire court. Elle se rouvre d'elle-même après une erreur de saisie. --}}
 @props(['modaleId', 'titre', 'action', 'icone' => 'pencil-square', 'methode' => 'POST', 'bouton' => 'Enregistrer', 'iconeBouton' => 'check-lg',
-    'couleur' => 'primary', 'fichiers' => false, 'caches' => [], 'confirmer' => null, 'taille' => 'modal-lg'])
+    'couleur' => 'primary', 'fichiers' => false, 'caches' => [], 'confirmer' => null, 'taille' => 'modal-lg', 'ajax' => false])
 @php $id = $modaleId;
     $rouvrir = old('_modale') === $id; @endphp
 @push('modales')
 <div class="modal fade" id="{{ $id }}" tabindex="-1" aria-labelledby="{{ $id }}-titre" aria-hidden="true" @if ($rouvrir) data-rouvrir @endif>
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable {{ $taille }}">
-        <form class="modal-content" method="POST" action="{{ $action }}" @if ($fichiers) enctype="multipart/form-data" @endif @if ($confirmer) data-confirm="{{ $confirmer }}" @endif>
+        <form class="modal-content" method="POST" action="{{ $action }}" @if ($fichiers) enctype="multipart/form-data" @endif @if ($confirmer) data-confirm="{{ $confirmer }}" @endif @if ($ajax) data-ajax @endif>
             @csrf
             @if ($methode !== 'POST') @method($methode) @endif
             <input type="hidden" name="_modale" value="{{ $id }}">

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\User;
 use App\Support\Regles;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -11,7 +12,9 @@ class UtilisateurRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        $compte = $this->route('utilisateur');
+
+        return $compte ? $this->user()->can('update', $compte) : $this->user()->can('create', User::class);
     }
 
     public function rules(): array

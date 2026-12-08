@@ -94,9 +94,9 @@ class User extends Authenticatable
         if (! $this->actif) {
             return false;
         }
-        // Assistance accordée par l'organisation : consultation seule (D7).
+        // Administrateur général : tous les droits dans l'organisation où il est entré (décision du 2026-12-08).
         if ($this->est_super_admin) {
-            return Tenant::lectureSeule() && str_ends_with($permission, '.consulter');
+            return Tenant::id() !== null;
         }
         if ($this->organisation_id !== Tenant::id()) {
             return false;

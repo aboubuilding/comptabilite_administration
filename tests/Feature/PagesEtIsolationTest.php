@@ -57,7 +57,7 @@ function urlsObjets(int $organisation): array
         if ($ouverte) {
             $noeud = $ouverte->elements()->whereHas('element', fn ($q) => $q->where('type', 'activite'))->first();
             $p = $ouverte->ptba_id;
-            array_push($urls, "/ptbas/$p/elements-nouveau?parent={$noeud->parent_element_id}","/ptbas/$p/elements/{$noeud->ptba_element_id}", "/ptbas/$p/lignes-nouvelle",
+            array_push($urls, "/ptbas/$p/elements-nouveau?parent={$noeud->parent_element_id}", "/ptbas/$p/elements/{$noeud->ptba_element_id}", "/ptbas/$p/lignes-nouvelle",
                 "/ptbas/$p/lignes/".$ouverte->couts()->value('ligne_budgetaire_id'));
         }
         foreach (['engagements' => M\Engagement::class, 'mandatements' => M\Mandatement::class, 'decaissements' => M\Decaissement::class, 'mobilisations' => M\Mobilisation::class,
@@ -192,20 +192,24 @@ it('refuse les écritures croisées et l\'assignation d\'identifiants étrangers
     expect(Tenant::pour($this->orgA, fn () => M\Engagement::find($engagement->id)->statut->value))->toBe('valide');
 });
 
-it('n\'ouvre les données au Super Administrateur que sur autorisation, en lecture seule', function () {
+it('laisse l\'administrateur général lire et écrire dans l\'organisation choisie, en journalisant ses actions', function () {
     $super = compte('superadmin@demo.test');
     visiter($this, $super, '/engagements')->assertRedirect('/plateforme/organisations');
-    visiter($this, $super, "/plateforme/organisations/{$this->orgA}")->assertOk()->assertSee('Aucune autorisation en cours');
+    visiter($this, $super, "/plateforme/organisations/{$this->orgA}")->assertOk()->assertSee('Entrer dans l');
     Tenant::oublier();
-    $this->actingAs($super)->post("/plateforme/assistance/{$this->orgA}")->assertForbidden();
 
-    Tenant::pour($this->orgA, fn () => M\AccesAssistance::create(['accorde_par' => compte('admin@demo.test')->id, 'motif' => 'Assistance demandée', 'expire_le' => now()->addHour()]));
-    Tenant::oublier();
-    $this->actingAs($super)->post("/plateforme/assistance/{$this->orgA}")->assertRedirect('/tableau-de-bord');
-    $this->get('/engagements')->assertOk()->assertSee('lecture seule');
-    $e = Tenant::pour($this->orgA, fn () => M\Engagement::where('statut', 'valide')->first());
-    $this->post("/operations/engagement/{$e->id}/annuler", ['motif' => 'Tentative'])->assertForbidden();
-    expect(M\JournalAudit::where('action', 'assistance_entree')->where('organisation_id', $this->orgA)->exists())->toBeTrue();
+    $this->actingAs($super)->post("/plateforme/organisations/{$this->orgA}/entrer")->assertRedirect('/tableau-de-bord');
+    $this->get('/engagements')->assertOk()->assertSee('administrateur général');
+    $e = Tenant::pour($this->orgA, fn () => M\Engagement::where('statut', 'valide')->whereDoesntHave('mandatements')->whereDoesntHave('degagements')->first());
+    $this->post("/operations/engagement/{$e->id}/annuler", ['motif' => 'Annulation par la plateforme'])->assertRedirect();
+    expect(Tenant::pour($this->orgA, fn () => M\Engagement::find($e->id)->statut->value))->toBe('annule')
+        ->and(M\JournalAudit::where('organisation_id', $this->orgA)->where('user_id', $super->id)->where('par_administrateur_general', true)->where('objet_type', 'Engagement')->exists())->toBeTrue()
+        ->and(M\JournalAudit::where('action', 'entree_organisation')->where('organisation_id', $this->orgA)->exists())->toBeTrue();
+
+    // En changeant d'organisation, les données de la première ne sont plus accessibles.
+    $this->delete('/plateforme/organisation-active')->assertRedirect('/plateforme/organisations');
+    $this->post("/plateforme/organisations/{$this->orgB}/entrer")->assertRedirect('/tableau-de-bord');
+    $this->get("/engagements/{$e->id}")->assertNotFound();
 });
 
 it('produit chaque état en Excel et en PDF avec les totaux de l\'écran', function () {

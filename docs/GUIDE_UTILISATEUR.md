@@ -15,6 +15,12 @@ Chaque utilisateur a un seul profil, valable pour toute son organisation.
 | **Directeur** | consulter, exporter, lire le journal d'audit ; aucune saisie |
 | **Comptable** | consulter et saisir (PTBA, TDR, marchés, fournisseurs, dépenses, paiements, réalisations, hors PTBA, imports) ; ni utilisateurs, ni paramètres, ni journal d'audit |
 
+**Administrateur général** (compte de la plateforme) : approuve, suspend ou refuse les organisations. Depuis
+Plateforme → Organisations → « Entrer dans l'organisation », il agit dans une organisation avec tous les droits ;
+un bandeau le rappelle en permanence, « Quitter l'organisation » le ramène à la plateforme. Plateforme → Journal
+plateforme : journal de toutes les organisations, filtrable par organisation, utilisateur, action, donnée, période,
+et « administrateur général seulement ».
+
 ## 2. Mise en route (administrateur)
 1. Demandez la création de votre organisation depuis la page publique ; la plateforme l'active.
 2. **Administration → Organisation** : identité, logo, modes de passation.
@@ -147,7 +153,9 @@ taux global = moyenne pondérée par le coût des activités. Les activités san
 | « — » | dénominateur nul |
 
 ## 9. Audit (administrateur et directeur)
-**Journal d'audit** : qui, quand, quoi, anciennes et nouvelles valeurs, motif ; non modifiable.
+**Journal d'audit** : qui, quand, quoi, d'où (adresse IP), par quelle page, anciennes et nouvelles valeurs, motif ;
+non modifiable. Toute action y laisse une trace : enregistrement, modification, annulation, action refusée, export,
+téléchargement de pièce. Les actions de l'administrateur général portent la mention « administrateur général ».
 **Parcours d'une dépense** : recherchez une référence ou une transaction, du rattachement au paiement.
 
 ## 10. Votre compte
@@ -155,5 +163,5 @@ taux global = moyenne pondérée par le coût des activités. Les activités san
 (pas de QR code). En cas de téléphone perdu, contactez l'exploitant. La réinitialisation d'un mot de passe se
 fait par l'administrateur.
 
-**Assistance** : l'administrateur peut ouvrir à la plateforme un accès temporaire en lecture seule
-(Organisation → Accès d'assistance), révocable et journalisé.
+**Administrateur général** (plateforme) : il peut consulter et modifier les données de toutes les organisations.
+Chacune de ses actions est inscrite au journal de l'organisation concernée avec la mention « administrateur général ».

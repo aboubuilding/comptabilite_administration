@@ -11,7 +11,6 @@ $permissions = [
         'directions.gerer' => 'Gérer les directions et services',
         'exercices.gerer' => 'Gérer les exercices budgétaires',
         'utilisateurs.gerer' => 'Gérer les utilisateurs',
-        'assistance.gerer' => 'Accorder un accès d\'assistance à la plateforme',
     ],
     'PTBA' => [
         'ptba.consulter' => 'Consulter les PTBA',

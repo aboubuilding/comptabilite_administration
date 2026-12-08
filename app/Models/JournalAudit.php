@@ -13,7 +13,7 @@ class JournalAudit extends Model
 
     protected $guarded = ['id'];
 
-    protected $casts = ['avant' => 'array', 'apres' => 'array', 'created_at' => 'datetime'];
+    protected $casts = ['avant' => 'array', 'apres' => 'array', 'created_at' => 'datetime', 'par_administrateur_general' => 'boolean'];
 
     protected static function booted(): void
     {

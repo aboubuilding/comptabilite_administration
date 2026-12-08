@@ -23,7 +23,7 @@ test('une organisation s\'inscrit, le Super Administrateur l\'active, son admini
     const superAdmin = await profil(browser, 'superadmin@demo.test');
     await superAdmin.goto('/plateforme/organisations?statut=en_attente');
     await superAdmin.getByRole('row', { name: /E2E-ORG/ }).getByRole('link', { name: 'Ouvrir' }).click();
-    await expect(superAdmin.getByTestId('aucun-acces')).toBeVisible();
+    await expect(superAdmin.getByTestId('entree-impossible')).toBeVisible();
     await superAdmin.getByRole('button', { name: 'Approuver et activer' }).click();
     await succes(superAdmin, 'Organisation activée');
 

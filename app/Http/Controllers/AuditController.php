@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models as M;
 use App\Support\Tenancy\Tenant;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 /** Journal d'audit et reconstitution du parcours complet d'une dépense. */
 class AuditController extends Controller
@@ -17,6 +18,7 @@ class AuditController extends Controller
 
     public function index(Request $request)
     {
+        Gate::authorize('viewAny', M\JournalAudit::class);
         $q = $this->journal()
             ->when($request->query('user_id'), fn ($q, $v) => $q->where('user_id', $v))
             ->when($request->query('action'), fn ($q, $v) => $q->where('action', $v))

@@ -2,7 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\AccesAssistance;
+use App\Models\Organisation;
 use App\Support\Tenancy\Tenant;
 use Closure;
 use Illuminate\Http\Request;
@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\Auth;
 /** Fixe l'organisation courante à partir du compte connecté, avant la liaison des modèles aux routes. */
 class ContexteOrganisation
 {
+    /** Organisation dans laquelle l'administrateur général travaille. */
+    public const SESSION = 'organisation_active';
+
     public function handle(Request $request, Closure $next)
     {
         Tenant::oublier();
@@ -24,7 +27,7 @@ class ContexteOrganisation
                 return redirect()->route('connexion')->withErrors(['email' => 'Ce compte ou son organisation est inactif.']);
             }
             if ($user->est_super_admin) {
-                $this->assistance($request);
+                $this->organisationChoisie($request);
             } else {
                 Tenant::definir($user->organisation_id);
             }
@@ -37,23 +40,21 @@ class ContexteOrganisation
         }
     }
 
-    /** Accès du Super Administrateur : uniquement sur autorisation temporaire de l'organisation, en lecture seule. */
-    private function assistance(Request $request): void
+    /**
+     * Administrateur général : il agit, en lecture et en écriture, dans l'organisation qu'il a choisie.
+     * Chacune de ses actions est journalisée avec la mention « administrateur général ».
+     */
+    private function organisationChoisie(Request $request): void
     {
-        $id = $request->session()->get('assistance_id');
+        $id = $request->session()->get(self::SESSION);
         if (! $id) {
             return;
         }
-        // Table cloisonnée lue hors contexte, volontairement, pour vérifier l'autorisation.
-        $acces = AccesAssistance::withoutGlobalScope('organisation')->find($id);
-        if (! $acces || ! $acces->actif()) {
-            $request->session()->forget('assistance_id');
+        if (! Organisation::whereKey($id)->whereIn('statut', Organisation::STATUTS_ACCESSIBLES)->exists()) {
+            $request->session()->forget(self::SESSION);
 
             return;
         }
-        Tenant::definir($acces->organisation_id, true);
-        if (! $request->isMethodSafe() && ! $request->routeIs('deconnexion', 'plateforme.assistance.quitter')) {
-            abort(403, 'Accès d\'assistance en lecture seule.');
-        }
+        Tenant::definir((int) $id);
     }
 }

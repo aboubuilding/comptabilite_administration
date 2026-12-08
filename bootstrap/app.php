@@ -3,6 +3,7 @@
 use App\Http\Middleware\ContexteOrganisation;
 use App\Http\Middleware\EntetesSecurite;
 use App\Http\Middleware\EspaceOrganisation;
+use App\Http\Middleware\JournaliserActions;
 use App\Http\Middleware\SuperAdmin;
 use App\Support\RegleMetier;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -19,7 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->web(append: [ContexteOrganisation::class, EntetesSecurite::class]);
+        // JournaliserActions après ContexteOrganisation : l'organisation est encore connue quand il écrit.
+        $middleware->web(append: [ContexteOrganisation::class, JournaliserActions::class, EntetesSecurite::class]);
         // Le contexte doit exister avant la résolution des modèles : un objet étranger donne 404.
         $middleware->prependToPriorityList(SubstituteBindings::class, ContexteOrganisation::class);
         $middleware->prependToPriorityList(SubstituteBindings::class, EspaceOrganisation::class);
@@ -30,10 +32,17 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontReport(RegleMetier::class);
         $exceptions->render(function (RegleMetier $e, Request $request) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage(), 'details' => $e->details], 422);
+            }
+
             return back()->withInput($request->except('password'))->with('erreur', $e->getMessage())->with('erreur_details', $e->details);
         });
         $exceptions->render(function (UniqueConstraintViolationException $e, Request $request) {
             report($e);
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Cet enregistrement existe déjà (code, référence ou identifiant en double).'], 422);
+            }
 
             return back()->withInput($request->except('password'))->with('erreur', 'Cet enregistrement existe déjà (code, référence ou identifiant en double).');
         });

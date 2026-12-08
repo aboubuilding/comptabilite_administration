@@ -177,7 +177,7 @@ test('les états s\'exportent en Excel et en PDF', async ({ browser }) => {
 test('l\'import d\'un fichier erroné n\'écrit rien et détaille les erreurs', async ({ browser }) => {
     const page = await profil(browser, 'comptable@demo.test');
     await page.goto('/imports');
-    const [modele] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Télécharger le modèle' }).click()]);
+    const [modele] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Modèle détaillé' }).click()]);
     const chemin = test.info().outputPath('modele.xlsx');
     await modele.saveAs(chemin);
     const fenetre = await ouvrir(page, 'Téléverser un fichier');

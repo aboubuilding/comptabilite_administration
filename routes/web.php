@@ -30,8 +30,8 @@ Route::middleware('auth')->group(function () {
         Route::post('organisations/{id}/approuver', [C\PlateformeController::class, 'approuver'])->name('organisations.approuver');
         Route::post('organisations/{id}/decision', [C\PlateformeController::class, 'decision'])->name('organisations.decision');
         Route::get('journal', [C\PlateformeController::class, 'journal'])->name('journal');
-        Route::post('assistance/{id}', [C\PlateformeController::class, 'entrer'])->name('assistance.entrer');
-        Route::delete('assistance', [C\PlateformeController::class, 'quitter'])->name('assistance.quitter');
+        Route::post('organisations/{id}/entrer', [C\PlateformeController::class, 'entrer'])->name('organisations.entrer');
+        Route::delete('organisation-active', [C\PlateformeController::class, 'quitter'])->name('organisations.quitter');
     });
 
     /* ---------- Espace d'une organisation ---------- */
@@ -45,10 +45,6 @@ Route::middleware('auth')->group(function () {
                 Route::put('organisation', [C\Admin\OrganisationController::class, 'update'])->name('organisation.update');
             });
             Route::get('logo', [C\Admin\OrganisationController::class, 'logo'])->name('organisation.logo');
-            Route::middleware('can:assistance.gerer')->group(function () {
-                Route::post('assistance', [C\Admin\OrganisationController::class, 'accorderAssistance'])->name('assistance.accorder');
-                Route::delete('assistance/{acces}', [C\Admin\OrganisationController::class, 'revoquerAssistance'])->name('assistance.revoquer');
-            });
             Route::resource('utilisateurs', C\Admin\UtilisateurController::class)->except(['show', 'destroy'])->parameters(['utilisateurs' => 'utilisateur'])->middleware('can:utilisateurs.gerer');
         });
 

@@ -1,5 +1,5 @@
 <x-layouts.app :titre="$utilisateur->exists ? 'Modifier '.$utilisateur->name : 'Nouvel utilisateur'" :fil="['Utilisateurs' => route('admin.utilisateurs.index')]">
-    <form method="POST" action="{{ $utilisateur->exists ? route('admin.utilisateurs.update', $utilisateur) : route('admin.utilisateurs.store') }}" class="row g-3">
+    <form method="POST" action="{{ $utilisateur->exists ? route('admin.utilisateurs.update', $utilisateur) : route('admin.utilisateurs.store') }}" class="row g-3" data-ajax>
         @csrf @if ($utilisateur->exists) @method('PUT') @endif
         <x-groupe titre="Compte" icone="person-badge">
             <x-champ nom="name" libelle="Nom complet" :valeur="$utilisateur->name" requis />

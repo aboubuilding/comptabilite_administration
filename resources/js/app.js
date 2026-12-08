@@ -1,5 +1,6 @@
 import { Modal } from 'bootstrap';
 import Chart from 'chart.js/auto';
+import { activerAjax } from './ajax';
 
 // Aucun script en ligne (politique de sécurité) : tout passe par des attributs data-*.
 
@@ -85,3 +86,6 @@ document.querySelectorAll('canvas[data-graphique]').forEach((canvas) => {
         },
     });
 });
+
+// Formulaires AJAX (data-ajax) : après le gestionnaire « submit » ci-dessus.
+activerAjax();

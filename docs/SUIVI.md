@@ -23,7 +23,7 @@ Décisions de l'utilisateur (2026-12-08) :
 |---|---|---|
 | 0 | Phase 0 : audit et conception | fait, décisions prises le 2026-12-08 |
 | 0 | Corrections de sécurité urgentes | aucune faille critique relevée ; Policies et FormRequests proposées au lot 1 |
-| 1 | Organisations, utilisateurs, permissions, isolation, audit | à faire |
+| 1 | Organisations, utilisateurs, permissions, isolation, audit | fait sur la branche `lot-1-acces-audit`, à valider |
 | 2 | Exercices et projets PIP | à faire |
 | 3 | PTBA, sources de financement, programmation mensuelle | à faire |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | à faire |
@@ -39,7 +39,25 @@ Décisions de l'utilisateur (2026-12-08) :
 Méthode : un lot à la fois, plan court validé, branche Git dédiée, tests du lot (nominal, refus, isolation), suite
 complète, mise à jour de ce fichier.
 
-**Prochaine action :** accord de l'utilisateur sur le plan du lot 1.
+### Lot 1 (2026-12-08) : accès et journal
+- Administrateur général : entre dans une organisation active ou suspendue (Plateforme → Organisations) et y a
+  tous les droits ; bandeau permanent ; « Quitter l'organisation ». Accès d'assistance en lecture seule retiré
+  (routes, écran, permission `assistance.gerer`) ; table `acces_assistance` conservée.
+- Journal : colonnes `par_administrateur_general`, `methode`, `route` (migration additive). Middleware
+  `JournaliserActions` : toute écriture laisse au moins une entrée (« requête » ou « accès refusé » si aucun modèle
+  n'a été journalisé), exports et téléchargements journalisés. Journal de la plateforme filtrable.
+- Policies : `OrganisationPolicy`, `UserPolicy`, `JournalAuditPolicy`, `PieceJointePolicy`. FormRequests :
+  `OrganisationRequest`, `DecisionOrganisationRequest` ; `UtilisateurRequest` passe par la Policy.
+- jQuery 3.8 (npm, local) et `resources/js/ajax.js` : formulaires `data-ajax` (CSRF, 422 sous les champs, bouton
+  désactivé). Branché sur : utilisateurs, fiche de l'organisation, décision sur une organisation. Les réponses
+  JSON passent par `Controller::succes` et le rendu des exceptions métier (422).
+- `DemoSeeder` : import de démonstration au format détaillé (comme avant), plus d'accès d'assistance.
+- Tests : `tests/Feature/AccesAuditTest.php` (8) ; test d'isolation de l'administrateur général réécrit.
+- Restes : les autres contrôleurs gardent leurs validations en ligne et leurs formulaires classiques, à
+  convertir au fil des lots.
+- Vérifié : Pest 102/102 ; Playwright 16/16 (scénario 03 corrigé : bouton « Modèle détaillé », renommé le 2026-12-07).
+
+**Prochaine action :** validation du lot 1 par l'utilisateur, puis plan du lot 2.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.

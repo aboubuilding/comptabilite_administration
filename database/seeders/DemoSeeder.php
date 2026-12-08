@@ -5,7 +5,6 @@ namespace Database\Seeders;
 use App\Enums\StatutPtba;
 use App\Enums\TypeElement;
 use App\Imports\ImportPtbaService;
-use App\Models\AccesAssistance;
 use App\Models\AffectationRole;
 use App\Models\Bailleur;
 use App\Models\CategorieDepense;
@@ -16,6 +15,7 @@ use App\Models\Fournisseur;
 use App\Models\Indicateur;
 use App\Models\LigneBudgetaire;
 use App\Models\Organisation;
+use App\Models\Ptba;
 use App\Models\Role;
 use App\Models\RubriquePip;
 use App\Models\Service;
@@ -285,11 +285,7 @@ class DemoSeeder extends Seeder
 
         // Import Excel contrôlé avec erreurs (le modèle vise des éléments déjà présents) : rien n'est écrit.
         $imports = app(ImportPtbaService::class);
-        $imports->televerser($incoherent, new UploadedFile($imports->modele(), 'import-DEMO.xlsx', null, null, true), $this->par('comptable'));
-
-        // Accès d'assistance passé et révoqué
-        $acces = AccesAssistance::create(['accorde_par' => $this->u['admin']->id, 'motif' => 'Assistance au paramétrage (DÉMO)', 'expire_le' => now()->addHour()]);
-        $acces->update(['revoque_le' => now()]);
+        $imports->televerser($incoherent, new UploadedFile($imports->modele('detaille'), 'import-DEMO.xlsx', null, null, true), $this->par('comptable'));
 
         // ---------- Hors PTBA ----------
         $lignesHors = app(LigneHorsService::class);
@@ -307,7 +303,7 @@ class DemoSeeder extends Seeder
         }
     }
 
-    /** @return array{0: \App\Models\Ptba, 1: int} le PTBA et l'identifiant de sa composante C2 */
+    /** @return array{0: Ptba, 1: int} le PTBA et l'identifiant de sa composante C2 */
     private function ptbaReference(Exercice $ex, Direction $dir, string $code, int $pipId): array
     {
         $ptbas = app(PtbaService::class);

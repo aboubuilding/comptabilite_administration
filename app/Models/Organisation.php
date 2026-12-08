@@ -9,6 +9,9 @@ class Organisation extends Model
 {
     use Auditable;
 
+    /** Organisations où l'administrateur général peut entrer et agir. */
+    public const STATUTS_ACCESSIBLES = ['active', 'suspendue'];
+
     public const STATUTS = ['en_attente' => 'En attente d\'approbation', 'active' => 'Active', 'suspendue' => 'Suspendue', 'refusee' => 'Refusée'];
 
     public const MODES_PASSATION = ['Appel d\'offres ouvert', 'Appel d\'offres restreint', 'Demande de cotation', 'Entente directe', 'Achat sur facture'];

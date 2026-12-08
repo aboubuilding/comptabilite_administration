@@ -10,6 +10,7 @@ use App\Models\Service;
 use App\Models\User;
 use App\Services\UtilisateurService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class UtilisateurController extends Controller
 {
@@ -17,6 +18,8 @@ class UtilisateurController extends Controller
 
     public function index(Request $request)
     {
+        Gate::authorize('viewAny', User::class);
+
         return view('admin.utilisateurs.index', [
             'utilisateurs' => User::query()->deLOrganisation()->with(['direction', 'affectations.role', 'affectations.direction'])
                 ->when($request->query('q'), fn ($q, $s) => $q->where(fn ($q) => $q->where('name', 'like', "%$s%")->orWhere('email', 'like', "%$s%")))
@@ -37,6 +40,8 @@ class UtilisateurController extends Controller
 
     public function create()
     {
+        Gate::authorize('create', User::class);
+
         return $this->formulaire(new User(['actif' => true]));
     }
 
@@ -49,6 +54,8 @@ class UtilisateurController extends Controller
 
     public function edit(User $utilisateur)
     {
+        Gate::authorize('update', $utilisateur);
+
         return $this->formulaire($utilisateur);
     }
 
