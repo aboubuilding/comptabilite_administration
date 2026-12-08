@@ -23,7 +23,7 @@ Décisions de l'utilisateur (2026-12-08) :
 |---|---|---|
 | 0 | Phase 0 : audit et conception | fait, décisions prises le 2026-12-08 |
 | 0 | Corrections de sécurité urgentes | aucune faille critique relevée ; Policies et FormRequests proposées au lot 1 |
-| 1 | Organisations, utilisateurs, permissions, isolation, audit | fait sur la branche `lot-1-acces-audit`, à valider |
+| 1 | Organisations, utilisateurs, permissions, isolation, audit | validé le 2026-12-08 (« continuer ») ; branche `lot-1-acces-audit` |
 | 2 | Exercices et projets PIP | à faire |
 | 3 | PTBA, sources de financement, programmation mensuelle | à faire |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | à faire |
@@ -57,7 +57,7 @@ complète, mise à jour de ce fichier.
   convertir au fil des lots.
 - Vérifié : Pest 102/102 ; Playwright 16/16 (scénario 03 corrigé : bouton « Modèle détaillé », renommé le 2026-12-07).
 
-**Prochaine action :** validation du lot 1 par l'utilisateur, puis plan du lot 2.
+**Prochaine action :** accord de l'utilisateur sur le plan du lot 2.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
