@@ -175,7 +175,15 @@ complète, mise à jour de ce fichier.
   pièces exigées, rattachement des dépenses existantes au circuit historique).
 - Vérifié : Pest 128/128 ; Playwright 20/20.
 
-**Prochaine action :** accord de l'utilisateur sur le plan du lot 6 (branche `lot-6-evenements`).
+### Lot 6 : décisions de l'utilisateur (2026-12-08)
+- « Seule la phase terminale consomme le crédit » : le disponible d'une activité pour une source diminue du seul
+  décaissement (phase terminale du circuit), pas des phases précédentes.
+- « Pour les dépenses déjà saisies on repart à zéro » : pas de recopie des engagements, mandats et paiements
+  existants ; base de travail réinitialisée et démonstration régénérée à la fin du lot.
+- « La pièce est obligatoire si, lors de la planification, on a prévu un ajout obligatoire de la pièce » : une
+  saisie sur une phase dont le circuit exige des pièces est refusée sans elles ; sinon les pièces restent facultatives.
+
+**Prochaine action :** confirmation de l'utilisateur sur le plan révisé du lot 6 (branche `lot-6-evenements`).
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
