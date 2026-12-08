@@ -33,6 +33,7 @@ return [
         ['Mandatements', 'mandatements.index', [], 'mandatements.consulter', 'file-earmark-check'],
         ['Décaissements', 'decaissements.index', [], 'decaissements.consulter', 'cash-coin'],
         ['Comptes et caisses', 'referentiels.index', ['comptes-tresorerie'], 'decaissements.consulter', 'wallet2'],
+        ['Circuits de la dépense', 'circuits.index', [], 'circuits.consulter', 'signpost-2'],
     ],
     'Dépenses hors PTBA' => [
         ['Dépenses hors PTBA', 'engagements.index', ['rattachement' => 'hors_ptba'], 'engagements.consulter', 'bag'],

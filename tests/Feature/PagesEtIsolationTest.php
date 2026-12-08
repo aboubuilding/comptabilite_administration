@@ -26,7 +26,7 @@ function visiter($test, M\User $user, string $url)
 function urlsDe(int $organisation): array
 {
     return Tenant::pour($organisation, function () {
-        $urls = ['/tdrs', '/tdrs/creer', '/tableau-de-bord', '/profil', '/ptbas', '/ptbas/creer', '/projets', '/projets/creer', '/activites', '/suivi-physique',
+        $urls = ['/tdrs', '/tdrs/creer', '/tableau-de-bord', '/profil', '/ptbas', '/ptbas/creer', '/projets', '/projets/creer', '/circuits', '/activites', '/suivi-physique',
             '/financements', '/mobilisations', '/mobilisations/creer', '/engagements', '/engagements?rattachement=hors_ptba', '/engagements/creer', '/engagements/creer?rattachement=hors_ptba',
             '/mandatements', '/mandatements/creer', '/mandatements?a_payer=1', '/decaissements', '/decaissements/creer', '/lignes-hors-ptba', '/lignes-hors-ptba/creer',
             '/marches', '/marches/creer', '/livrables', '/factures', '/situation', '/etats', '/imports', '/audit', '/audit/parcours',
@@ -59,6 +59,9 @@ function urlsObjets(int $organisation): array
             $p = $ouverte->ptba_id;
             array_push($urls, "/ptbas/$p/elements-nouveau?parent={$noeud->parent_element_id}", "/ptbas/$p/elements/{$noeud->ptba_element_id}?modale=budget",
                 "/ptbas/$p/elements/{$noeud->parent_element_id}?modale=repartition", "/ptbas/$p/elements/{$noeud->ptba_element_id}/programmation");
+        }
+        foreach (M\CircuitVersion::all() as $v) {
+            array_push($urls, "/circuits/{$v->circuit_id}", "/circuits/{$v->circuit_id}?version={$v->id}");
         }
         foreach (M\Projet::all() as $projet) {
             array_push($urls, "/projets/{$projet->id}", "/projets/{$projet->id}/modifier");

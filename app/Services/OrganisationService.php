@@ -7,6 +7,7 @@ use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\SourceFinancement;
 use App\Models\User;
+use App\Services\Circuits\CircuitsParDefaut;
 use App\Support\Audit\Journal;
 use App\Support\Droits;
 use App\Support\RegleMetier;
@@ -72,6 +73,7 @@ class OrganisationService
             $this->definirPermissions($role, $permissions, false);
         }
         SourceFinancement::firstOrCreate(['code' => 'ETAT'], ['libelle' => 'Budget de l\'État', 'type' => 'etat']);
+        CircuitsParDefaut::creer($org->id);
         if ($org->admin_principal_id) {
             $admin = User::find($org->admin_principal_id);
             $admin->update(['actif' => true]);

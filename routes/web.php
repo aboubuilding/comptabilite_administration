@@ -58,6 +58,20 @@ Route::middleware('auth')->group(function () {
         Route::post('fournisseurs/{fournisseur}/coordonnees', [C\FournisseurController::class, 'coordonnees'])->name('fournisseurs.coordonnees')->middleware('can:fournisseurs.coordonnees_bancaires');
         Route::put('fournisseurs/{fournisseur}/coordonnees', [C\FournisseurController::class, 'majCoordonnees'])->name('fournisseurs.coordonnees.update')->middleware('can:fournisseurs.coordonnees_bancaires');
 
+        /* Circuits de la dépense (lot 5) : droits vérifiés par CircuitPolicy */
+        Route::get('circuits', [C\CircuitController::class, 'index'])->name('circuits.index');
+        Route::post('circuits', [C\CircuitController::class, 'store'])->name('circuits.store');
+        Route::get('circuits/{circuit}', [C\CircuitController::class, 'show'])->name('circuits.show');
+        Route::put('circuits/{circuit}', [C\CircuitController::class, 'update'])->name('circuits.update');
+        Route::post('circuits/{circuit}/activer', [C\CircuitController::class, 'activer'])->name('circuits.activer');
+        Route::post('circuits/{circuit}/versions', [C\CircuitController::class, 'nouvelleVersion'])->name('circuits.versions.store');
+        Route::post('circuits/{circuit}/versions/{version}/publier', [C\CircuitController::class, 'publier'])->name('circuits.versions.publier');
+        Route::delete('circuits/{circuit}/versions/{version}', [C\CircuitController::class, 'abandonner'])->name('circuits.versions.destroy');
+        Route::post('circuits/{circuit}/versions/{version}/phases', [C\CircuitController::class, 'ajouterPhase'])->name('circuits.phases.store');
+        Route::put('circuits/{circuit}/phases/{phase}', [C\CircuitController::class, 'modifierPhase'])->name('circuits.phases.update');
+        Route::post('circuits/{circuit}/phases/{phase}/deplacer', [C\CircuitController::class, 'deplacerPhase'])->name('circuits.phases.deplacer');
+        Route::delete('circuits/{circuit}/phases/{phase}', [C\CircuitController::class, 'retirerPhase'])->name('circuits.phases.destroy');
+
         /* Projets PIP (lot 2) : droits vérifiés par ProjetPolicy */
         Route::get('projets', [C\ProjetController::class, 'index'])->name('projets.index');
         Route::get('projets/creer', [C\ProjetController::class, 'create'])->name('projets.create');

@@ -159,6 +159,24 @@ Rattacher un engagement à un TDR ou à un marché est facultatif ; jamais les d
 - **Dégagement** : libère le reliquat non mandaté d'un engagement.
 - Les **mobilisations** (fonds reçus) informent les rapports ; elles ne bloquent aucun paiement.
 
+### Circuits de la dépense (menu Exécution → Circuits de la dépense)
+Un circuit fixe les phases successives d'une dépense, jusqu'au décaissement. Chaque organisation en reçoit trois :
+« Circuit par défaut » (dépenses du PTBA : Ordonnancement → Engagement → Décaissement, actif), « Circuit des
+dépenses hors PIP » (même ordre, actif) et « Circuit historique » (Engagement → Mandatement → Décaissement, inactif,
+réservé aux dépenses déjà saisies). **À ce jour, les saisies suivent encore la chaîne du tableau ci-dessus : les
+dépenses passeront par les circuits avec les événements d'exécution (lot 6).**
+- Tous les profils consultent ; seul l'administrateur paramètre (chaque action est journalisée).
+- Une **version publiée ne se modifie plus**. Pour changer un circuit : « Nouvelle version » (brouillon copié de la
+  version publiée), modifier ses phases (ajouter, modifier, monter, descendre, retirer), puis « Publier ». La
+  version précédente devient « Retirée » ; les dépenses lancées sous elle la garderont. « Abandonner le brouillon »
+  efface un brouillon jamais publié.
+- Phases : « Engagement » et « Ordonnancement » au plus une fois, « Décaissement » exactement une fois et en
+  dernier ; les phases « Autre » (visa, contrôle…) se répètent.
+- Par phase : **validation nécessaire** (décochée par défaut ; cochée, la saisie attendra la validation d'un autre
+  utilisateur que son auteur) et **pièces exigées** (natures de pièce attendues ; le blocage d'une saisie sans ses
+  pièces viendra au lot 6).
+- Un seul circuit actif par portée (PTBA, hors PIP) : « Rendre actif » désactive l'ancien.
+
 ### Corriger ou annuler
 - **Modifier** : les plafonds sont revérifiés ; l'ancienne valeur reste dans le journal d'audit. Un montant ne
   descend pas sous ce qui s'appuie sur lui (mandaté, payé).

@@ -38,6 +38,8 @@ $permissions = [
         'marches.gerer' => 'Gérer marchés, avenants, livrables et factures',
     ],
     'Exécution' => [
+        'circuits.consulter' => 'Consulter les circuits de la dépense',
+        'circuits.gerer' => 'Paramétrer et publier les circuits de la dépense',
         'engagements.consulter' => 'Consulter les engagements',
         'engagements.saisir' => 'Saisir les engagements et dégagements',
         'engagements.annuler' => 'Annuler un engagement ou un dégagement',
@@ -60,7 +62,7 @@ $permissions = [
     ],
 ];
 
-$consultation = ['projets.consulter', 'ptba.consulter', 'tdr.consulter', 'financements.consulter', 'fournisseurs.consulter', 'marches.consulter',
+$consultation = ['circuits.consulter', 'projets.consulter', 'ptba.consulter', 'tdr.consulter', 'financements.consulter', 'fournisseurs.consulter', 'marches.consulter',
     'engagements.consulter', 'mandatements.consulter', 'decaissements.consulter', 'hors_ptba.consulter',
     'reporting.consulter', 'reporting.exporter'];
 

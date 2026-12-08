@@ -8,6 +8,7 @@ use App\Imports\ImportPtbaService;
 use App\Models\AffectationRole;
 use App\Models\Bailleur;
 use App\Models\CategorieDepense;
+use App\Models\Circuit;
 use App\Models\CompteTresorerie;
 use App\Models\Direction;
 use App\Models\Exercice;
@@ -21,6 +22,7 @@ use App\Models\RubriquePip;
 use App\Models\Service;
 use App\Models\SourceFinancement;
 use App\Models\User;
+use App\Services\Circuits\CircuitService;
 use App\Services\Execution\DecaissementService;
 use App\Services\Execution\DegagementService;
 use App\Services\Execution\EngagementService;
@@ -289,6 +291,11 @@ class DemoSeeder extends Seeder
         // Import Excel contrôlé avec erreurs (le modèle ne reprend pas les activités engagées du PTBA) : rien n'est écrit.
         $imports = app(ImportPtbaService::class);
         $imports->televerser($principal, new UploadedFile($imports->modele('detaille'), 'import-DEMO.xlsx', null, null, true), $this->par('comptable'));
+
+        // ---------- Circuits (lot 5) : une version 2 du circuit par défaut, en brouillon, avec un visa validé ----------
+        $circuits = app(CircuitService::class);
+        $brouillon = $circuits->nouvelleVersion(Circuit::where('code', 'DEFAUT')->firstOrFail(), $this->par('admin'));
+        $circuits->ajouterPhase($brouillon, ['libelle' => 'Visa du contrôleur financier (DÉMO)', 'type' => 'autre', 'validation_requise' => true, 'pieces_requises' => ['justificatif']], $this->par('admin'));
 
         // ---------- Hors PTBA ----------
         $lignesHors = app(LigneHorsService::class);

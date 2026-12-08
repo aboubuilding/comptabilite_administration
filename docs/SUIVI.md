@@ -27,7 +27,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 2 | Exercices et projets PIP | validé le 2026-12-08 (« ok je valide ») ; branche `lot-2-projets` |
 | 3 | PTBA, sources de financement, programmation mensuelle | validé le 2026-12-08 (« ok ») ; branche `lot-3-financements` |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | validé le 2026-12-08 (« OUI j valide ») ; branche `lot-4-import-export` |
-| 5 | Circuits paramétrables et versionnés | à faire |
+| 5 | Circuits paramétrables et versionnés | livré le 2026-12-08, à valider ; branche `lot-5-circuits` |
 | 6 | Événements d'exécution, pièces, annulations | à faire |
 | 7 | Suivi par activité et source, consolidation, détail au clic | à faire |
 | 8 | Suivi physique | à faire |
@@ -146,7 +146,36 @@ complète, mise à jour de ce fichier.
   d'écriture Excel côté Playwright) ; le format ministère ne porte ni répartition ni programmation financière.
 - Vérifié : Pest 123/123 ; Playwright 19/19.
 
-**Prochaine action :** accord de l'utilisateur sur le plan du lot 5 (branche `lot-5-circuits`).
+### Lot 5 (2026-12-08) : circuits paramétrables et versionnés
+- Décisions de l'utilisateur (« oui » aux trois propositions) : « Décaissement » exactement une fois et en dernier,
+  « Engagement » et « Ordonnancement » au plus une fois, « Autre » répétable ; un circuit actif par portée pour toute
+  l'organisation (pas de circuit propre à un PTBA) ; une phase indique les natures de pièces attendues, le blocage
+  d'une saisie sans ses pièces viendra au lot 6.
+- Migration additive `create_circuits_tables` : `circuits` (code unique par organisation, libellé, portée `ptba` ou
+  `hors_pip`, actif), `circuit_versions` (numéro, brouillon / publiée / retirée, publiée le et par, retirée le),
+  `circuit_phases` (ordre unique dans la version, libellé, type, validation requise décochée par défaut, pièces
+  requises). Clés composites avec l'organisation. Permissions `circuits.consulter` (tous les profils) et
+  `circuits.gerer` (administrateur) ajoutées aux profils existants.
+- Circuits créés pour chaque organisation (`CircuitsParDefaut`, à l'activation et par la migration pour les
+  existantes), version 1 publiée, sans validation : DEFAUT (PTBA, actif : Ordonnancement → Engagement →
+  Décaissement), HORS-PIP (hors PIP, actif, même ordre), HISTORIQUE (inactif : Engagement → Mandatement →
+  Décaissement, pour les dépenses déjà saisies au lot 6).
+- `CircuitService` : création (brouillon v1 réduit au décaissement), nouvelle version copiée de la publiée, phases
+  (ajout placé avant le décaissement, modification, déplacement, retrait avec renumérotation), publication (contrôle
+  des règles, version précédente retirée), abandon d'un brouillon, activation (l'ancien circuit actif de la portée
+  devient inactif). Verrou du circuit sur chaque écriture ; une version publiée ou retirée ne change plus.
+- Écrans (menu Exécution → Circuits de la dépense, AJAX) : liste par portée (version publiée, phases en vigueur,
+  brouillon), fiche avec versions, phases et actions, fenêtres modales pour le circuit et les phases.
+  `CircuitPolicy`, `CircuitRequest`, `CircuitPhaseRequest`. Catalogue des natures de pièces : `App\Support\Pieces`.
+- Démonstration : version 2 en brouillon du circuit par défaut avec un « Visa du contrôleur financier (DÉMO) » validé.
+- Tests : `tests/Feature/CircuitTest.php` (5 : circuits par défaut, parcours AJAX complet, refus, droits par profil,
+  isolation) ; pages des circuits dans `PagesEtIsolationTest` (règles d'interface, accès croisé) ; E2E
+  `e2e/08-circuits.spec.ts`.
+- Restes : les dépenses ne passent pas encore par les circuits (lot 6 : opérations, événements, validation,
+  pièces exigées, rattachement des dépenses existantes au circuit historique).
+- Vérifié : Pest 128/128 ; Playwright 20/20.
+
+**Prochaine action :** validation du lot 5 par l'utilisateur, puis plan du lot 6.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
