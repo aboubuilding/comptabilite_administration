@@ -28,7 +28,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 3 | PTBA, sources de financement, programmation mensuelle | validé le 2026-12-08 (« ok ») ; branche `lot-3-financements` |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | validé le 2026-12-08 (« OUI j valide ») ; branche `lot-4-import-export` |
 | 5 | Circuits paramétrables et versionnés | validé le 2026-12-08 (« ok ») ; branche `lot-5-circuits` |
-| 6 | Événements d'exécution, pièces, annulations | à faire |
+| 6 | Événements d'exécution, pièces, annulations | 6a validé le 2026-12-08 (« je valide le lot ») ; branche `lot-6-evenements` ; 6b à faire |
 | 7 | Suivi par activité et source, consolidation, détail au clic | à faire |
 | 8 | Suivi physique | à faire |
 | 9 | Fournisseurs et bénéficiaires | à faire |
@@ -218,7 +218,9 @@ complète, mise à jour de ce fichier.
 - Non couvert en E2E : la validation (aucun circuit publié de la démonstration ne l'exige) ; couverte par Pest.
 - Vérifié : Pest 130/130 ; Playwright 20/20.
 
-**Prochaine action :** validation du lot 6a par l'utilisateur, puis plan du lot 6b.
+- **Validé par l'utilisateur le 2026-12-08 (« je valide le lot »).**
+
+**Prochaine action :** accord de l'utilisateur sur le plan du lot 6b.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
