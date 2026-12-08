@@ -2,7 +2,7 @@
 
 ## Refonte demandée le 2026-12-08 (circuits, événements, projets PIP)
 Source : prompt de l'utilisateur du 2026-12-08 (rôle, contraintes, 18 règles métier, lots 0 à 12).
-Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Lots 1 à 4 validés.
+Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Lots 1 à 5 validés.
 Six points contredisent des décisions validées (audit §2, état **C**) : validation, niveau Résultat, statuts du PTBA,
 accès de l'administrateur général, séparation des tâches, jQuery et AJAX.
 
@@ -27,7 +27,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 2 | Exercices et projets PIP | validé le 2026-12-08 (« ok je valide ») ; branche `lot-2-projets` |
 | 3 | PTBA, sources de financement, programmation mensuelle | validé le 2026-12-08 (« ok ») ; branche `lot-3-financements` |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | validé le 2026-12-08 (« OUI j valide ») ; branche `lot-4-import-export` |
-| 5 | Circuits paramétrables et versionnés | livré le 2026-12-08, à valider ; branche `lot-5-circuits` |
+| 5 | Circuits paramétrables et versionnés | validé le 2026-12-08 (« ok ») ; branche `lot-5-circuits` |
 | 6 | Événements d'exécution, pièces, annulations | à faire |
 | 7 | Suivi par activité et source, consolidation, détail au clic | à faire |
 | 8 | Suivi physique | à faire |
@@ -175,7 +175,7 @@ complète, mise à jour de ce fichier.
   pièces exigées, rattachement des dépenses existantes au circuit historique).
 - Vérifié : Pest 128/128 ; Playwright 20/20.
 
-**Prochaine action :** validation du lot 5 par l'utilisateur, puis plan du lot 6.
+**Prochaine action :** accord de l'utilisateur sur le plan du lot 6 (branche `lot-6-evenements`).
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
