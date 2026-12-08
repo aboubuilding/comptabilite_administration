@@ -183,7 +183,9 @@ test('l\'import d\'un fichier erroné n\'écrit rien et détaille les erreurs', 
     await choisirOption(page, 'PTBA destinataire', /PTBA-DPSE-2026/);
     await fenetre.getByLabel('Classeur .xlsx (5 Mo)').setInputFiles(chemin);
     await fenetre.getByRole('button', { name: 'Contrôler le fichier' }).click();
-    await expect(page.getByTestId('previsualisation')).toContainText('a déjà un budget');
+    // Le modèle ne reprend pas les activités engagées du PTBA : elles ne peuvent pas être retirées.
+    await expect(page.locator('.alert-danger').filter({ hasText: 'absente du fichier' }).first()).toContainText('engagés');
+    await expect(page.getByTestId('retraits')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Importer dans le PTBA' })).toHaveCount(0);
 });
 

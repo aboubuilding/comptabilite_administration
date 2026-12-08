@@ -7,11 +7,11 @@
     @if ($cibles->isEmpty())
         <div class="alert alert-light border">Aucun PTBA en cours : créez d'abord un PTBA.</div>
     @else
-        <div class="alert alert-light border small"><i aria-hidden="true" class="bi bi-info-circle"></i> Deux formats sont reconnus automatiquement : le <strong>format ministère</strong> (composantes, résultats, activités, une colonne par source de financement, indicateurs, mois, acteurs : voir le modèle et sa feuille « Aide ») et le <strong>format détaillé</strong> de l'export d'un PTBA (lignes budgétaires et TDR). Rien n'est enregistré avant « Importer ».</div>
+        <div class="alert alert-light border small"><i aria-hidden="true" class="bi bi-info-circle"></i> Deux formats sont reconnus automatiquement : le <strong>format ministère</strong> (composantes, résultats, activités, une colonne par source de financement, indicateurs, mois, acteurs : voir le modèle et sa feuille « Aide ») et le <strong>format détaillé</strong> de l'export d'un PTBA (répartitions par source, lignes budgétaires, programmation financière, TDR). Rien n'est enregistré avant « Importer ».<br><strong>Le fichier décrit tout le PTBA :</strong> chaque élément est reconnu par son code (créé, mis à jour ou inchangé, jamais en double) ; un élément du PTBA absent du fichier est retiré, sauf s'il porte déjà une exécution (l'import est alors refusé). Pour corriger un PTBA, partez de son export Excel.</div>
         <x-modale modale-id="televerser-import" titre="Téléverser un fichier" icone="file-earmark-arrow-up" :action="route('imports.store')" fichiers bouton="Contrôler le fichier" icone-bouton="search">
             <x-champ nom="ptba_id" libelle="PTBA destinataire" :options="$cibles" :valeur="$cible" requis />
             <x-champ nom="fichier" libelle="Classeur .xlsx (5 Mo)" type="file" requis accept=".xlsx" />
-            <x-champ nom="maj_budget" libelle="Mettre à jour le budget total et les contributions" type="checkbox" :valeur="1" />
+            <x-champ nom="maj_budget" libelle="Aligner le budget total et les contributions sur le fichier" type="checkbox" :valeur="1" />
         </x-modale>
     @endif
     <x-carte titre="Historique" :corps="false"><table class="table table-sm"><thead><tr><th>Date</th><th>Fichier</th><th>PTBA</th><th>Statut</th></tr></thead><tbody>

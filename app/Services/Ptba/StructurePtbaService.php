@@ -37,7 +37,10 @@ class StructurePtbaService
     public function __construct(private readonly CreditRepositoryInterface $credits, private readonly CoherencePtba $coherence,
         private readonly EnveloppeComposante $enveloppes, private readonly ProjetService $projets, private readonly PlafondsParSource $plafonds) {}
 
-    private const DETAILS = ['description', 'date_debut', 'date_fin', 'responsable_id', 'sans_cout', 'inscrit_pip', 'rubrique_pip_id'];
+    public const DETAILS = ['description', 'date_debut', 'date_fin', 'responsable_id', 'sans_cout', 'inscrit_pip', 'rubrique_pip_id'];
+
+    /** Profondeur des écritures groupées : les contrôles n'ont lieu qu'à la fin du groupe. */
+    private int $differe = 0;
 
     /**
      * Toute écriture passe par ici. Après le traitement, on refuse (et on annule tout) si des crédits passent sous
@@ -51,6 +54,9 @@ class StructurePtbaService
             Droits::exiger($user, 'ptba.saisir', $ptba->direction_id);
             RegleMetier::si(! $v->modifiable(), $v->statut === 'figee' ? 'Le budget initial figé ne se modifie pas.' : 'Ce PTBA est « '.$ptba->statut->label().' » : il ne se modifie plus.');
             $resultat = $traitement($v, $ptba);
+            if ($this->differe > 0) {
+                return $resultat;
+            }
             if ($erreurs = $this->coherence->planchers($v)) {
                 throw new RegleMetier($erreurs[0], $erreurs);
             }
@@ -63,6 +69,22 @@ class StructurePtbaService
 
             return $resultat;
         }, 3);
+    }
+
+    /**
+     * Écritures groupées (réimport) : chaque écriture du groupe est faite sans contrôle intermédiaire, et planchers,
+     * enveloppes, plafonds et coût du projet sont contrôlés une seule fois, sur le résultat final. Tout ou rien.
+     */
+    public function enBloc(PtbaVersion $version, User $user, callable $traitement): mixed
+    {
+        return $this->ecrire($version, $user, function ($v, $ptba) use ($traitement) {
+            $this->differe++;
+            try {
+                return $traitement($v, $ptba);
+            } finally {
+                $this->differe--;
+            }
+        });
     }
 
     private function montantFacultatif(mixed $saisie, string $libelle): ?string

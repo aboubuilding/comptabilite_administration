@@ -48,6 +48,7 @@
                     @can('reporting.exporter')
                         <li><a class="dropdown-item" href="{{ route('ptbas.excel', $ptba) }}"><i aria-hidden="true" class="bi bi-file-earmark-excel"></i> Exporter en Excel</a></li>
                         <li><a class="dropdown-item" href="{{ route('etats.show', ['etat' => 'ptba-complet', 'ptba_id' => $ptba->id]) }}"><i aria-hidden="true" class="bi bi-printer"></i> État complet</a></li>
+                        <li><a class="dropdown-item" href="{{ route('etats.show', ['etat' => 'programmation-financiere', 'ptba_id' => $ptba->id]) }}"><i aria-hidden="true" class="bi bi-calendar3"></i> Programmation financière (état)</a></li>
                     @endcan
                     <li><a class="dropdown-item" href="{{ route('ptbas.show', [$ptba, 'onglet' => 'gestion']) }}"><i aria-hidden="true" class="bi bi-sliders"></i> Clôture, duplication et pièces</a></li>
                 </ul>

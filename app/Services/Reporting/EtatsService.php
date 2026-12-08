@@ -3,8 +3,11 @@
 namespace App\Services\Reporting;
 
 use App\Models as M;
+use App\Services\Ptba\ArbreBudgetaire;
+use App\Services\Ptba\PlafondsParSource;
 use App\Services\Ptba\SuiviPhysiqueService;
 use App\Support\Argent;
+use App\Support\Mois;
 use App\Support\RegleMetier;
 use Illuminate\Support\Collection;
 
@@ -17,6 +20,7 @@ class EtatsService
         'ptba-exercice' => ['PTBA par exercice', 'ptba.consulter', false],
         'ptba-composante' => ['PTBA par composante', 'ptba.consulter', false],
         'budget-initial' => ['Budget initial et budget actualisé', 'ptba.consulter', true],
+        'programmation-financiere' => ['Programmation financière mensuelle', 'ptba.consulter', true],
         'financements' => ['Financements par source', 'financements.consulter', false],
         'engagements' => ['État des engagements', 'engagements.consulter', false],
         'mandatements' => ['État des mandatements', 'mandatements.consulter', false],
@@ -37,6 +41,7 @@ class EtatsService
         return match ($cle) {
             'ptba-complet' => $this->ptbaComplet($titre, $filtres),
             'budget-initial' => $this->budgetInitial($titre, $filtres),
+            'programmation-financiere' => $this->programmationFinanciere($titre, $filtres),
             'ptba-direction' => $this->groupes($titre, $sousTitre, ['rattachement' => 'ptba'] + $filtres, 'direction'),
             'ptba-exercice' => $this->groupes($titre, $sousTitre, ['rattachement' => 'ptba'] + $filtres, 'exercice'),
             'ptba-composante' => $this->groupes($titre, $sousTitre, ['rattachement' => 'ptba'] + $filtres, 'composante'),
@@ -98,37 +103,64 @@ class EtatsService
             array_merge(['TOTAL'], $colonnes($t)));
     }
 
+    /**
+     * PTBA complet : à chaque niveau, budget, financement par source (répartition de la composante, ou cumul de ses
+     * activités s'il n'y en a pas ; crédits de l'activité), reste à financer et responsable.
+     */
     private function ptbaComplet(string $titre, array $f): Etat
     {
         $ptba = M\Ptba::findOrFail($f['ptba_id'] ?? 0);
         $version = $ptba->versionCourante();
+        $s = app(PlafondsParSource::class)->situation($version);
         $noeuds = $version->elements()->with(['element', 'responsable'])->get();
-        $couts = $version->couts()->with('ligne')->get();
-        $credits = $version->credits()->with('source')->get();
+        $sources = M\SourceFinancement::whereIn('id', collect($s['compte'])->flatMap(fn ($x) => array_keys($x))->unique()->all())->orderBy('code')->get();
+        $budget = fn ($n) => $n->element->type === 'activite' ? ($s['couts'][$n->ptba_element_id] ?? '0.00') : (string) ($n->budget ?? Argent::somme($s['compte'][$n->ptba_element_id] ?? []));
         $niveaux = ['composante' => 'Composante', 'activite' => 'Activité'];
         $lignes = [];
-        $ligneBudget = function ($c, int $niveau) use (&$lignes, $credits) {
-            $cr = $credits->where('ligne_budgetaire_id', $c->ligne_budgetaire_id);
-            $lignes[] = [str_repeat('   ', $niveau).'Ligne', $c->ligne->code, $c->ligne->libelle, $c->cout_prevu, Argent::somme($cr->pluck('montant')),
-                $cr->map(fn ($x) => $x->source->code.' : '.Argent::format($x->montant, false))->implode(' ; ')];
-        };
-        $parcourir = function (?int $parent, int $niveau) use (&$parcourir, $noeuds, $couts, $niveaux, &$lignes, $ligneBudget) {
+        $parcourir = function (?int $parent, int $niveau) use (&$parcourir, $noeuds, $niveaux, $sources, $s, $budget, &$lignes) {
             foreach ($noeuds->where('parent_element_id', $parent)->sortBy(['ordre', 'code']) as $n) {
-                $lignes[] = [str_repeat('   ', $niveau).($niveaux[$n->element->type] ?? $n->element->type), $n->code, $n->libelle, null, null, $n->responsable?->name ?? ''];
-                foreach ($couts->filter(fn ($c) => $c->ligne->ptba_element_id === $n->ptba_element_id) as $c) {
-                    $ligneBudget($c, $niveau + 1);
-                }
+                $parSource = $s['compte'][$n->ptba_element_id] ?? [];
+                $b = $budget($n);
+                $lignes[] = array_merge([str_repeat('   ', $niveau).($niveaux[$n->element->type] ?? $n->element->type), $n->code, $n->libelle, $b],
+                    $sources->map(fn ($x) => $parSource[$x->id] ?? null)->all(),
+                    [Argent::max('0', Argent::moins($b, Argent::somme($parSource))), $n->responsable?->name ?? '']);
                 $parcourir($n->ptba_element_id, $niveau + 1);
             }
         };
         $parcourir(null, 0);
-        foreach ($couts->filter(fn ($c) => ! $c->ligne->ptba_element_id) as $c) {
-            $ligneBudget($c, 0);
-        }
+        $racines = $noeuds->whereNull('parent_element_id');
+        $totalBudget = Argent::somme($racines->map($budget));
+        $totalSources = $sources->map(fn ($x) => Argent::somme($racines->map(fn ($n) => $s['compte'][$n->ptba_element_id][$x->id] ?? '0')))->all();
 
-        return new Etat($titre, $ptba->code.' — '.$ptba->intitule.' · Exercice '.$ptba->exercice->annee.' · '.M\PtbaVersion::STATUTS[$version->statut],
-            [['Niveau', 'texte'], ['Code', 'texte'], ['Intitulé', 'texte'], ['Coût prévu', 'montant'], ['Crédits financés', 'montant'], ['Financement / responsable', 'texte']],
-            $lignes, ['TOTAL', '', 'Budget total : '.Argent::format($version->budget_total), Argent::somme($couts->pluck('cout_prevu')), Argent::somme($credits->pluck('montant')), '']);
+        return new Etat($titre, $ptba->code.' — '.$ptba->intitule.' · Exercice '.$ptba->exercice->annee.' · '.M\PtbaVersion::STATUTS[$version->statut].' · budget total '.Argent::format($version->budget_total),
+            array_merge([['Niveau', 'texte'], ['Code', 'texte'], ['Intitulé', 'texte'], ['Budget', 'montant']], $sources->map(fn ($x) => [$x->code, 'montant'])->all(),
+                [['Reste à financer', 'montant'], ['Responsable', 'texte']]),
+            $lignes, array_merge(['TOTAL', '', '', $totalBudget], $totalSources, [Argent::max('0', Argent::moins($totalBudget, Argent::somme($totalSources))), '']));
+    }
+
+    /** Programmation financière mensuelle de chaque activité, avec le reste à programmer sur son budget. */
+    private function programmationFinanciere(string $titre, array $f): Etat
+    {
+        $ptba = M\Ptba::findOrFail($f['ptba_id'] ?? 0);
+        $version = $ptba->versionCourante();
+        $s = app(PlafondsParSource::class)->situation($version);
+        $programmes = M\ProgrammationFinanciere::where('ptba_version_id', $version->id)->get()->groupBy('ptba_element_id');
+        $lignes = [];
+        $totaux = array_fill(1, 12, '0.00');
+        foreach ($s['noeuds']->filter(fn ($n) => $n->element->type === 'activite')->sortBy('code') as $n) {
+            $mois = ($programmes[$n->ptba_element_id] ?? collect())->mapWithKeys(fn ($p) => [$p->mois => (string) $p->montant])->all();
+            foreach ($mois as $m => $x) {
+                $totaux[$m] = Argent::plus($totaux[$m], $x);
+            }
+            $cout = $s['couts'][$n->ptba_element_id] ?? '0.00';
+            $lignes[] = array_merge([$n->code, $n->libelle, $cout], array_map(fn ($m) => $mois[$m] ?? null, range(1, 12)), [Argent::somme($mois), Argent::moins($cout, Argent::somme($mois))]);
+        }
+        $budget = Argent::somme(array_column($lignes, 2));
+
+        return new Etat($titre, $ptba->code.' — '.$ptba->intitule.' · Exercice '.$ptba->exercice->annee,
+            array_merge([['Code', 'texte'], ['Activité', 'texte'], ['Budget', 'montant']], array_map(fn ($m) => [$m, 'montant'], array_values(Mois::COURTS)),
+                [['Programmé', 'montant'], ['Reste à programmer', 'montant']]),
+            $lignes, array_merge(['TOTAL', '', $budget], array_values($totaux), [Argent::somme($totaux), Argent::moins($budget, Argent::somme($totaux))]));
     }
 
     /** Écarts entre le budget initial figé et le budget actualisé, par composante et activité. */
@@ -137,7 +169,7 @@ class EtatsService
         $ptba = M\Ptba::findOrFail($f['ptba_id'] ?? 0);
         $initial = $ptba->budgetInitial();
         RegleMetier::si(! $initial, 'Le budget initial de ce PTBA n\'a pas été figé.');
-        $arbre = app(\App\Services\Ptba\ArbreBudgetaire::class)->construire($ptba, $ptba->versionCourante(), $this->situation->lignes(['ptba_id' => $ptba->id]));
+        $arbre = app(ArbreBudgetaire::class)->construire($ptba, $ptba->versionCourante(), $this->situation->lignes(['ptba_id' => $ptba->id]));
         $lignes = [];
         $parcourir = function (array $branches, int $niveau) use (&$parcourir, &$lignes) {
             foreach ($branches as $b) {

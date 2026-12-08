@@ -286,7 +286,7 @@ class DemoSeeder extends Seeder
         $ptbas->changerStatut($ancien->refresh(), StatutPtba::Cloture, $this->par('comptable'), 'Fin d\'exercice (DÉMO)');
         $ex[2025]->update(['statut' => 'cloture']);
 
-        // Import Excel contrôlé avec erreurs (l'activité A1.1 du modèle a déjà un budget) : rien n'est écrit.
+        // Import Excel contrôlé avec erreurs (le modèle ne reprend pas les activités engagées du PTBA) : rien n'est écrit.
         $imports = app(ImportPtbaService::class);
         $imports->televerser($principal, new UploadedFile($imports->modele('detaille'), 'import-DEMO.xlsx', null, null, true), $this->par('comptable'));
 

@@ -4,6 +4,7 @@
         @can('reporting.exporter')
             <a class="btn btn-sm btn-outline-primary" href="{{ route('ptbas.excel', $ptba) }}"><i aria-hidden="true" class="bi bi-file-earmark-excel"></i> Excel</a>
             <a class="btn btn-sm btn-outline-primary" href="{{ route('etats.show', ['etat' => 'ptba-complet', 'ptba_id' => $ptba->id]) }}"><i aria-hidden="true" class="bi bi-printer"></i> État complet</a>
+            <a class="btn btn-sm btn-outline-primary" href="{{ route('etats.show', ['etat' => 'ptba-complet', 'ptba_id' => $ptba->id, 'format' => 'pdf']) }}"><i aria-hidden="true" class="bi bi-file-earmark-pdf"></i> PDF</a>
         @endcan
     </x-slot:actions>
 

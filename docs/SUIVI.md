@@ -26,7 +26,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 1 | Organisations, utilisateurs, permissions, isolation, audit | validé le 2026-12-08 (« continuer ») ; branche `lot-1-acces-audit` |
 | 2 | Exercices et projets PIP | validé le 2026-12-08 (« ok je valide ») ; branche `lot-2-projets` |
 | 3 | PTBA, sources de financement, programmation mensuelle | validé le 2026-12-08 (« ok ») ; branche `lot-3-financements` |
-| 4 | Import Excel (réimport sans doublons), export Excel et PDF | à faire |
+| 4 | Import Excel (réimport sans doublons), export Excel et PDF | livré le 2026-12-08, à valider ; branche `lot-4-import-export` |
 | 5 | Circuits paramétrables et versionnés | à faire |
 | 6 | Événements d'exécution, pièces, annulations | à faire |
 | 7 | Suivi par activité et source, consolidation, détail au clic | à faire |
@@ -115,7 +115,38 @@ complète, mise à jour de ce fichier.
   respecte les crédits de l'activité, la part de la composante n'est contrôlée qu'à la budgétisation.
 - Vérifié : Pest 118/118 ; Playwright 18/18.
 
-**Prochaine action :** accord de l'utilisateur sur le plan du lot 4 (branche `lot-4-import-export`).
+### Lot 4 (2026-12-08) : réimport sans doublons, export Excel et PDF
+- Décision de l'utilisateur (« l'autre choix du retrait ») : un élément du PTBA absent du fichier réimporté est
+  **retiré**, à condition que rien n'y soit engagé. Choix fait en conséquence (tout ou rien, règle 3) : s'il porte
+  une exécution (engagement actif, TDR, marché, réalisation), l'import entier est refusé avec un message qui le nomme.
+- Réimport = synchronisation par code : élément nouveau créé, élément modifié mis à jour (intitulé, dates,
+  responsable, description, budget et crédits par source, répartition, cibles, programmation financière), élément
+  identique laissé tel quel. Un import ne déplace pas un élément (parent différent : refusé) et ne modifie pas un TDR
+  existant ; un TDR absent du fichier n'est pas retiré (pièce d'exécution). Poids, valeur de référence et
+  programmation physique d'un résultat attendu sont conservés.
+- `StructurePtbaService::enBloc` : les écritures de l'import sont groupées ; planchers, enveloppes, plafonds par
+  source et coût du projet sont contrôlés une seule fois, sur le PTBA final (on peut baisser une source et en
+  relever une autre dans le même fichier). L'essai à blanc de la prévisualisation applique le même chemin.
+- Format détaillé : niveau « Répartition par source » (une ligne par source d'une composante) et colonnes
+  « Prog. janv. (FCFA) » à « Prog. déc. (FCFA) » sur les activités. L'export les écrit : un PTBA exporté puis
+  réimporté tel quel donne « Inchangée » partout (vérifié sur le PTBA de démonstration complet).
+- Option « Aligner le budget total et les contributions sur le fichier » : budget et contributions = ceux des
+  activités après import (auparavant : existant + fichier).
+- Prévisualisation : colonne « Effet » (Nouvelle, Mise à jour avec l'ancienne et la nouvelle valeur, Inchangée),
+  compteurs, carte « Retirés du PTBA (absents du fichier) », confirmation qui annonce le nombre de retraits.
+- États : « PTBA complet » réécrit (budget, une colonne par source, reste à financer, à chaque niveau) ; nouvel état
+  « Programmation financière mensuelle » (12 mois, programmé, reste à programmer). Excel et PDF ; bouton « PDF »
+  sur la fiche du PTBA.
+- Tests : `tests/Feature/ReimportTest.php` (6 : réimport identique, mise à jour + ajout + retrait, refus
+  (engagé, déplacement, TDR), plafonds de la programmation et de la répartition, isolation, contenu des états) ;
+  tests d'import existants adaptés (PTBA vide comme destinataire, retrait refusé après un engagement survenu
+  depuis la prévisualisation) ; E2E `e2e/07-reimport.spec.ts` (export puis réimport du PTBA de démonstration) et
+  scénario 03 adapté.
+- Restes : la modification d'un fichier entre export et réimport n'est testée qu'en Pest (pas de bibliothèque
+  d'écriture Excel côté Playwright) ; le format ministère ne porte ni répartition ni programmation financière.
+- Vérifié : Pest 123/123 ; Playwright 19/19.
+
+**Prochaine action :** validation du lot 4 par l'utilisateur, puis plan du lot 5.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.

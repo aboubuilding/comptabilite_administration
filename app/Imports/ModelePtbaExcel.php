@@ -2,7 +2,10 @@
 
 namespace App\Imports;
 
+use App\Models\ComposanteFinancement;
+use App\Models\ProgrammationFinanciere;
 use App\Models\Ptba;
+use App\Models\SourceFinancement;
 use App\Repositories\Interfaces\SituationRepositoryInterface;
 use App\Services\Ptba\ArbreBudgetaire;
 use App\Support\Argent;
@@ -55,12 +58,15 @@ class ModelePtbaExcel
         foreach ([
             'Seule la première feuille est importée. Une ligne par élément ; la colonne « Niveau » dit de quoi il s\'agit.',
             'Composante : code, intitulé, « Code parent » vide ou code d\'une composante, budget (vide : calculé d\'après ses activités).',
-            'Activité : code, intitulé, « Code parent » = composante ; responsable, début, fin et description facultatifs.',
+            'Répartition par source : « Code parent » = composante, source, montant financé. Une ligne par source ; le budget de la composante en est la somme. Sans ces lignes, une nouvelle composante reçoit le cumul de ses activités.',
+            'Activité : code, intitulé, « Code parent » = composante ; responsable, début, fin et description facultatifs. Colonnes « Prog. … » : programmation financière mensuelle (facultative, au plus son budget).',
             'Résultat attendu : « Code parent » = activité, intitulé, unité, cible.',
             'Ligne budgétaire : code, « Code parent » = activité, intitulé, source, montant financé. Une ligne par source. « Budget » = coût prévu (vide : somme des financements).',
             'TDR : « Code parent » = activité, intitulé, budget = montant. Le code est attribué par l\'application.',
             'Marché : présenté à titre d\'information ; il n\'est pas importé (titulaire et passation se saisissent dans l\'application).',
             'Le budget des activités d\'une composante, et le total de ses TDR et marchés, ne peuvent pas dépasser son budget.',
+            'Réimport : le fichier décrit tout le PTBA. Chaque élément est reconnu par son code : créé s\'il est nouveau, mis à jour s\'il a changé, laissé tel quel sinon.',
+            'Un élément du PTBA absent du fichier est retiré ; l\'import est refusé s\'il porte déjà des dépenses engagées, des TDR, des marchés ou des réalisations. Un TDR existant ne se modifie pas par import.',
         ] as $ligne) {
             $writer->addRow(Row::fromValues([$ligne]));
         }
@@ -169,8 +175,11 @@ class ModelePtbaExcel
         $composante = (new Style)->setFontBold()->setBackgroundColor('CFE3D8');
         $activite = (new Style)->setFontBold();
         $writer->addRow(Row::fromValues(array_values(ImportPtbaService::COLONNES), $titre));
+        $codes = SourceFinancement::pluck('code', 'id');
+        $parts = ComposanteFinancement::where('ptba_version_id', $version->id)->orderBy('source_id')->get()->groupBy('ptba_element_id');
+        $programmes = ProgrammationFinanciere::where('ptba_version_id', $version->id)->get()->groupBy('ptba_element_id');
 
-        $parcourir = function (array $branches, string $parent) use (&$parcourir, $writer, $composante, $activite) {
+        $parcourir = function (array $branches, string $parent) use (&$parcourir, $writer, $composante, $activite, $codes, $parts, $programmes) {
             foreach ($branches as $b) {
                 $n = $b['noeud'];
                 $estActivite = $b['type'] === 'activite';
@@ -180,7 +189,12 @@ class ModelePtbaExcel
                     'responsable' => $estActivite ? (string) $n->responsable?->email : '',
                     'debut' => (string) $n->date_debut?->format('d/m/Y'), 'fin' => (string) $n->date_fin?->format('d/m/Y'),
                     'description' => $estActivite ? self::texte($n->description) : '',
-                ]), $estActivite ? $activite : $composante));
+                ] + ($estActivite ? ($programmes[$n->ptba_element_id] ?? collect())->mapWithKeys(fn ($p) => ['m'.$p->mois => self::nombre((string) $p->montant)])->all() : [])),
+                    $estActivite ? $activite : $composante));
+                foreach ($parts[$n->ptba_element_id] ?? [] as $p) {
+                    $writer->addRow(Row::fromValues(self::rang(['niveau' => ImportPtbaService::NIVEAUX['part'], 'parent' => self::texte($n->code), 'source' => $codes[$p->source_id] ?? '',
+                        'montant' => self::nombre((string) $p->montant)])));
+                }
                 foreach ($b['resultats'] as $r) {
                     $writer->addRow(Row::fromValues(self::rang(['niveau' => 'Résultat attendu', 'parent' => self::texte($n->code), 'libelle' => self::texte($r['libelle']),
                         'unite' => self::texte($r['unite']), 'cible' => self::nombre($r['cible'])])));

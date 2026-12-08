@@ -127,6 +127,15 @@ class Monde
         return $ptba->refresh();
     }
 
+    /** PTBA sans composante ni budget, destinataire d'un import. */
+    public function ptbaVide(string $code = 'P-VIDE'): Ptba
+    {
+        $this->activer();
+        $u = $this->u['compta'];
+
+        return app(PtbaService::class)->creer(['exercice_id' => $this->exercice->id, 'direction_id' => $this->direction->id, 'responsable_id' => $u->id, 'code' => $code, 'intitule' => 'PTBA à importer'], $u);
+    }
+
     /** Version courante d'un PTBA. */
     public function noeud(Ptba $ptba, string $code): ElementVersion
     {

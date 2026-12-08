@@ -91,8 +91,12 @@ mensuelle. Plusieurs par activité. La fiche et l'arbre affichent le réalisé e
 - **Dupliquer** vers un autre exercice : structure et prévisions, sans TDR, dépenses ni réalisations.
 
 ### 3.7 Excel
-- **Exporter en Excel** : feuille « PTBA » (composantes, activités, résultats attendus, lignes par source, TDR ;
-  les marchés pour information), feuille « Exécution » (budgets et montants par niveau), feuille « Aide ».
+- **Exporter en Excel** : feuille « PTBA » (composantes et leur répartition par source, activités et leur
+  programmation financière mensuelle, résultats attendus, lignes par source, TDR ; les marchés pour information),
+  feuille « Exécution » (budgets et montants par niveau), feuille « Aide ». Ce fichier se réimporte tel quel.
+- **Exporter en PDF** : bouton « PDF » de la fiche du PTBA (état « PTBA complet » : budget, financement par source
+  et reste à financer à chaque niveau). Menu Actions → « Programmation financière (état) » : mois par mois, avec
+  le reste à programmer ; chaque état s'exporte aussi en Excel et en PDF.
 - **Importer** : créez d'abord le PTBA (vide), puis menu Import Excel. Deux formats sont reconnus
   automatiquement :
   - **format ministère** (bouton « Modèle PTBA (format ministère) », même présentation que `ptba.xlsx`) :
@@ -110,14 +114,24 @@ mensuelle. Plusieurs par activité. La fiche et l'arbre affichent le réalisé e
     Contrôles : budget prévisionnel = somme des financements, « Total général » = somme des activités, année du
     fichier = année du PTBA, source connue, aucune ligne financée ignorée.
   - **format détaillé** (bouton « Modèle détaillé », ou un PTBA exporté) : lignes budgétaires et TDR. Les
-    lignes d'une même activité sont cumulées, source par source, dans le budget de l'activité.
+    lignes d'une même activité sont cumulées, source par source, dans le budget de l'activité. Lignes
+    « Répartition par source » (une par source) : répartition d'une composante, dont le budget est la somme.
+    Colonnes « Prog. janv. » à « Prog. déc. » sur une activité : sa programmation financière.
 
   Téléversez : le contrôle est immédiat, ligne Excel par ligne Excel. Si tout est correct, « Importer dans le
   PTBA » écrit tout ; à la moindre erreur, rien n'est écrit. Le suivi (TDR, engagements, paiements,
   réalisations des résultats) se fait ensuite sur les activités et lignes créées.
-- Limites : l'import **ajoute** ; il ne modifie pas le budget d'une activité déjà budgétée (signalé). Si l'option
-  « Mettre à jour le budget total et les contributions » est cochée, le budget total, les contributions et la répartition des composantes
-  existantes sont relevés d'autant. Les marchés, la programmation et les dépenses ne sont pas importés.
+- **Réimport** : le fichier décrit **tout** le PTBA. Chaque élément est reconnu par son code ; la
+  prévisualisation dit, ligne par ligne, s'il est « Nouvelle », « Mise à jour » (ancienne et nouvelle valeur) ou
+  « Inchangée ». Rien n'est jamais créé en double. Un élément du PTBA **absent du fichier est retiré** (carte
+  « Retirés du PTBA ») ; l'import est refusé si cet élément porte déjà des dépenses engagées, des TDR, des marchés
+  ou des réalisations. Un import ne déplace pas un élément sous un autre parent et ne modifie pas un TDR existant.
+  Pour corriger un PTBA : exportez-le, modifiez le fichier, réimportez-le.
+- Option « Aligner le budget total et les contributions sur le fichier » : le budget total et les contributions
+  par source deviennent ceux des activités importées. Sans elle, ils restent inchangés et doivent couvrir le fichier.
+- Une composante sans lignes « Répartition par source » : nouvelle, elle reçoit le cumul de ses activités ;
+  existante, elle garde sa répartition si celle-ci égale encore son budget. Les marchés, la programmation physique
+  et les dépenses ne sont pas importés.
 
 ## 4. TDR et marchés : l'exécution d'une activité
 Un **TDR** est une fiche (intitulé, montant, période, responsable, contexte, objectifs, résultats attendus,
