@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models as M;
-use App\Services\Execution\MandatementService;
 use App\Services\Ptba\SuiviPhysiqueService;
 use App\Services\Reporting\SituationService;
 use App\Support\Argent;
@@ -12,7 +11,7 @@ use Illuminate\Support\Str;
 
 class TableauDeBordController extends Controller
 {
-    public function index(Request $request, SituationService $situation, SuiviPhysiqueService $suivi, MandatementService $mandats)
+    public function index(Request $request, SituationService $situation, SuiviPhysiqueService $suivi)
     {
         if ($request->query('exercice_actif')) {
             $exercice = M\Exercice::findOrFail((int) $request->query('exercice_actif'));
@@ -55,17 +54,18 @@ class TableauDeBordController extends Controller
             $d = $u->directionsPour($permission);
             $q->when($d !== null, fn ($q) => $q->whereIn('direction_id', $d))->when($filtres['exercice_id'], fn ($q, $v) => $q->where('exercice_id', $v));
         };
-        $aPayer = $u->peut('mandatements.consulter') ? M\Mandatement::with('engagement')->where('statut', 'valide')->whereHas('engagement', $portee('mandatements.consulter'))->get()
-            ->map(fn ($m) => ['m' => $m, 'reste' => $mandats->situation($m)['reste_a_payer']])->filter(fn ($x) => Argent::positif($x['reste']))->values() : collect();
-        $recentes = $u->peut('engagements.consulter') ? M\Engagement::where($portee('engagements.consulter'))->latest('updated_at')->limit(6)->get() : collect();
+        // Saisies en attente que l'utilisateur peut valider (jamais les siennes).
+        $aValider = $u->peut('depenses.valider') ? M\Evenement::with(['operation', 'phase'])->where('statut', 'en_attente')->where('saisi_par', '!=', $u->id)
+            ->whereIn('operation_id', M\Operation::where($portee('depenses.valider'))->select('id'))->oldest('id')->get() : collect();
+        $recentes = $u->peut('engagements.consulter') ? M\Operation::where($portee('engagements.consulter'))->latest('updated_at')->limit(6)->get() : collect();
 
         return view('tableau-de-bord', $donnees + [
             'filtres' => $filtres, 'totaux' => $totaux, 'totauxPtba' => $totauxPtba, 'totauxHors' => $totauxHors, 'ptbas' => $ptbas,
             'tauxPhysique' => $suivi->tauxGlobal($activites), 'retards' => $activites->where('en_retard', true)->values(),
-            'aPayer' => $aPayer, 'recentes' => $recentes,
+            'aValider' => $aValider, 'recentes' => $recentes,
             'graphiques' => [
                 'Évolution mensuelle' => ['type' => 'line', 'labels' => ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'], 'unite' => ' FCFA',
-                    'series' => [['nom' => 'Engagements', 'valeurs' => array_values($mensuel['engage'])], ['nom' => 'Mandats', 'valeurs' => array_values($mensuel['mandate'])], ['nom' => 'Décaissements', 'valeurs' => array_values($mensuel['paye'])]]],
+                    'series' => [['nom' => 'Engagements', 'valeurs' => array_values($mensuel['engage'])], ['nom' => 'Ordonnancements', 'valeurs' => array_values($mensuel['mandate'])], ['nom' => 'Décaissements', 'valeurs' => array_values($mensuel['paye'])]]],
                 'Prévisionnel et réalisé par direction' => ['type' => 'bar', 'labels' => $directions->pluck('libelle')->map(fn ($l) => Str::limit($l, 28))->all(), 'unite' => ' FCFA',
                     'series' => [['nom' => 'Crédits', 'valeurs' => $directions->pluck('totaux.credit')->all()], ['nom' => 'Engagé', 'valeurs' => $directions->pluck('totaux.engage')->all()], ['nom' => 'Décaissé', 'valeurs' => $directions->pluck('totaux.paye')->all()]]],
                 'Répartition par source' => ['type' => 'doughnut', 'labels' => $sources->pluck('libelle')->all(), 'unite' => ' FCFA', 'series' => [['nom' => '', 'valeurs' => $sources->pluck('totaux.credit')->all()]]],

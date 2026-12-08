@@ -156,14 +156,14 @@ it('met à jour ce qui a changé, ajoute le nouveau et retire ce qui manque, en 
 it('refuse de retirer une activité engagée, un résultat constaté ou de déplacer un élément', function () {
     $ptba = $this->m->ptba();
     $u = $this->m->u['compta'];
-    $this->m->engagement($ptba, '3000000');
+    $this->m->depense($ptba, '3000000');
     $avant = photo($ptba);
     $service = app(ImportPtbaService::class);
 
     // A1 (engagée) absente du fichier.
     $sansA1 = collect(rangsExport($ptba))->reject(fn ($r) => $r['code'] === 'A1' || $r['parent'] === 'A1')->values()->all();
     $import = $service->televerser($ptba, classeurReimport($sansA1), $u);
-    expect($import->statut)->toBe('en_erreur')->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Activité A1 absente du fichier')->toContain('engagés');
+    expect($import->statut)->toBe('en_erreur')->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Activité A1 absente du fichier')->toContain('dépenses y sont rattachées');
 
     // A1 sous une autre composante : un import ne déplace rien.
     $deplace = collect(rangsExport($ptba))->map(fn ($r) => $r['code'] === 'A1' && $r['niveau'] === 'Activité' ? array_merge($r, ['parent' => 'C9']) : $r)->all();

@@ -42,10 +42,10 @@
     <h2>Exécution au {{ now()->format('d/m/Y') }}</h2>
     <table>
         <tr><th>Mesure</th><th>Montant</th><th>Taux</th></tr>
-        @foreach (['engage' => 'Engagé', 'mandate' => 'Mandaté', 'paye' => 'Décaissé'] as $cle => $libelle)
+        @foreach (['engage' => 'Engagé', 'mandate' => 'Ordonnancé', 'paye' => 'Décaissé'] as $cle => $libelle)
             <tr><td>{{ $libelle }}</td><td class="montant">{{ Argent::format($suivi[$cle]) }}</td><td class="montant">{{ Argent::formatTaux(Argent::taux($suivi[$cle], $tdr->montant)) }}</td></tr>
         @endforeach
-        <tr><td>Reste à engager</td><td class="montant">{{ Argent::format($reste) }}</td><td></td></tr>
+        <tr><td>Reste à décaisser</td><td class="montant">{{ Argent::format($reste) }}</td><td></td></tr>
     </table>
 </body>
 </html>

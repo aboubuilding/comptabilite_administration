@@ -14,7 +14,8 @@ class IndicateursService
         foreach (['credit', 'engage', 'mandate', 'paye'] as $c) {
             $t[$c] = Argent::somme($lignes->pluck($c));
         }
-        $t['disponible'] = Argent::moins($t['credit'], $t['engage']);
+        // Seul le décaissement consomme les crédits (décision du lot 6).
+        $t['disponible'] = Argent::moins($t['credit'], $t['paye']);
         $t['reste_a_mandater'] = Argent::moins($t['engage'], $t['mandate']);
         $t['reste_a_payer'] = Argent::moins($t['mandate'], $t['paye']);
 

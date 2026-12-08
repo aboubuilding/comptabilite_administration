@@ -64,9 +64,9 @@ class LigneHorsService
     private function exigerPlancher(LigneBudgetaire $ligne, array $montants): void
     {
         foreach ($ligne->positions()->with('source')->get() as $p) {
-            $engage = $this->credits->engageActif([$p->id]);
+            $engage = $this->credits->consomme([$p->id]);
             RegleMetier::si(Argent::superieur($engage, $montants[$p->source_id] ?? '0'),
-                'Source '.$p->source->code.' : les crédits passeraient sous le montant engagé ('.Argent::format($engage).').');
+                'Source '.$p->source->code.' : les crédits passeraient sous le montant décaissé ('.Argent::format($engage).').');
         }
     }
 }

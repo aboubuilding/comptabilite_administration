@@ -1,8 +1,8 @@
-{{-- Engagé, mandaté, décaissé rapportés à une même base (montant du TDR ou du marché, ou crédits). --}}
+{{-- Engagé, ordonnancé, décaissé rapportés à une même base (montant du TDR ou du marché, ou crédits). --}}
 @use('App\Support\Argent')
 @props(['base', 'engage' => '0', 'mandate' => '0', 'paye' => '0', 'compact' => false])
 <div {{ $attributes->class(['avancement', 'avancement-compact' => $compact]) }}>
-    @foreach ([['engage', 'Engagé', $engage], ['mandate', 'Mandaté', $mandate], ['paye', 'Décaissé', $paye]] as [$cle, $libelle, $montant])
+    @foreach ([['engage', 'Engagé', $engage], ['mandate', 'Ordonnancé', $mandate], ['paye', 'Décaissé', $paye]] as [$cle, $libelle, $montant])
         @php
             $taux = Argent::taux($montant ?? '0', $base ?? '0');
             $largeur = $taux === null ? '0' : Argent::min($taux, '100');

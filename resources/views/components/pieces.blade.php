@@ -2,7 +2,7 @@
 @php
     $type = class_basename($objet);
     $service = app(\App\Services\PieceJointeService::class);
-    $peutAjouter = $ajout && ! \App\Support\Tenancy\Tenant::lectureSeule() && auth()->user()->peut(\App\Services\PieceJointeService::OBJETS[$type][1], $service->direction($objet));
+    $peutAjouter = $ajout && ! \App\Support\Tenancy\Tenant::lectureSeule() && auth()->user()->peut($service->permissions($objet)[1], $service->direction($objet));
     $retirable = $peutAjouter && $service->retirable($objet, $objet->getAttributes()['statut'] ?? null);
     $modale = 'joindre-'.strtolower($type).'-'.$objet->getKey();
 @endphp

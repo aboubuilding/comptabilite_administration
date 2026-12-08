@@ -11,6 +11,7 @@ use App\Models\IndicateurCible;
 use App\Models\LigneBudgetaire;
 use App\Models\LigneCout;
 use App\Models\Marche;
+use App\Models\Operation;
 use App\Models\Programmation;
 use App\Models\ProgrammationFinanciere;
 use App\Models\Ptba;
@@ -162,6 +163,7 @@ class StructurePtbaService
             RegleMetier::si(ElementVersion::where('ptba_version_id', $v->id)->where('parent_element_id', $id)->exists(), 'Retirez d\'abord les éléments qu\'il contient.');
             RegleMetier::si(Tdr::where('activite_element_id', $id)->where('statut', 'actif')->exists()
                 || Marche::where('activite_element_id', $id)->whereNotIn('statut', ['annule', 'resilie'])->exists(), 'Des TDR ou des marchés s\'appuient sur cette activité.');
+            RegleMetier::si(Operation::where('activite_element_id', $id)->exists(), 'Des dépenses sont rattachées à cette activité : elle ne peut pas être retirée.');
             $indicateurs = Indicateur::where('ptba_element_id', $id)->pluck('id');
             Programmation::where('ptba_version_id', $v->id)->whereIn('indicateur_id', $indicateurs)->delete();
             IndicateurCible::where('ptba_version_id', $v->id)->whereIn('indicateur_id', $indicateurs)->delete();

@@ -3,13 +3,13 @@
 namespace App\Services\Reporting;
 
 use App\Models as M;
+use App\Repositories\Interfaces\CreditRepositoryInterface;
 use App\Services\Ptba\ArbreBudgetaire;
 use App\Services\Ptba\PlafondsParSource;
 use App\Services\Ptba\SuiviPhysiqueService;
 use App\Support\Argent;
 use App\Support\Mois;
 use App\Support\RegleMetier;
-use Illuminate\Support\Collection;
 
 class EtatsService
 {
@@ -23,10 +23,10 @@ class EtatsService
         'programmation-financiere' => ['Programmation financière mensuelle', 'ptba.consulter', true],
         'financements' => ['Financements par source', 'financements.consulter', false],
         'engagements' => ['État des engagements', 'engagements.consulter', false],
-        'mandatements' => ['État des mandatements', 'mandatements.consulter', false],
+        'mandatements' => ['État des ordonnancements', 'mandatements.consulter', false],
         'decaissements' => ['État des décaissements', 'decaissements.consulter', false],
         'hors-ptba' => ['Dépenses hors PTBA', 'engagements.consulter', false],
-        'non-soldes' => ['Engagements non soldés', 'engagements.consulter', false],
+        'non-soldes' => ['Dépenses non soldées', 'engagements.consulter', false],
         'suivi-physique' => ['Rapport de suivi physique', 'ptba.consulter', true],
         'suivi-financier' => ['Rapport de suivi financier', 'reporting.consulter', false],
     ];
@@ -46,10 +46,10 @@ class EtatsService
             'ptba-exercice' => $this->groupes($titre, $sousTitre, ['rattachement' => 'ptba'] + $filtres, 'exercice'),
             'ptba-composante' => $this->groupes($titre, $sousTitre, ['rattachement' => 'ptba'] + $filtres, 'composante'),
             'financements' => $this->financements($titre, $sousTitre, $filtres),
-            'engagements' => $this->engagements($titre, $sousTitre, $filtres),
-            'mandatements' => $this->mandatements($titre, $sousTitre, $filtres),
-            'decaissements' => $this->decaissements($titre, $sousTitre, $filtres),
-            'hors-ptba' => $this->engagements($titre, $sousTitre, ['rattachement' => 'hors_ptba'] + $filtres),
+            'engagements' => $this->saisies($titre, $sousTitre, $filtres, 'engagement'),
+            'mandatements' => $this->saisies($titre, $sousTitre, $filtres, 'ordonnancement'),
+            'decaissements' => $this->saisies($titre, $sousTitre, $filtres, 'decaissement'),
+            'hors-ptba' => $this->depenses($titre, $sousTitre, ['rattachement' => 'hors_ptba'] + $filtres),
             'non-soldes' => $this->nonSoldes($titre, $sousTitre, $filtres),
             'suivi-physique' => $this->suiviPhysique($titre, $filtres),
             'suivi-financier' => $this->groupes($titre, $sousTitre, $filtres, 'ligne'),
@@ -85,7 +85,7 @@ class EtatsService
         $colonnes = fn (array $x) => [$x['credit'], $x['engage'], $x['mandate'], $x['paye'], $x['disponible'], $x['taux_engagement'], $x['taux_decaissement']];
 
         return new Etat($titre, $sousTitre, [
-            [SituationService::DIMENSIONS[$dimension], 'texte'], ['Crédits', 'montant'], ['Engagé', 'montant'], ['Mandaté', 'montant'],
+            [SituationService::DIMENSIONS[$dimension], 'texte'], ['Crédits', 'montant'], ['Engagé', 'montant'], ['Ordonnancé', 'montant'],
             ['Décaissé', 'montant'], ['Disponible', 'montant'], ['Taux d\'engagement', 'taux'], ['Taux de décaissement', 'taux'],
         ], $this->situation->parDimension($lignes, $dimension)->map(fn ($g) => array_merge([$g['libelle']], $colonnes($g['totaux'])))->all(),
             array_merge(['TOTAL'], $colonnes($t)));
@@ -98,7 +98,7 @@ class EtatsService
         $colonnes = fn (array $x) => [$x['credit'], Argent::taux($x['credit'], $t['credit']), $x['engage'], $x['mandate'], $x['paye'], $x['disponible']];
 
         return new Etat($titre, $sousTitre, [
-            ['Source', 'texte'], ['Contribution', 'montant'], ['Part', 'taux'], ['Engagé', 'montant'], ['Mandaté', 'montant'], ['Décaissé', 'montant'], ['Solde disponible', 'montant'],
+            ['Source', 'texte'], ['Contribution', 'montant'], ['Part', 'taux'], ['Engagé', 'montant'], ['Ordonnancé', 'montant'], ['Décaissé', 'montant'], ['Solde disponible', 'montant'],
         ], $this->situation->parDimension($lignes, 'source')->map(fn ($g) => array_merge([$g['libelle']], $colonnes($g['totaux'])))->all(),
             array_merge(['TOTAL'], $colonnes($t)));
     }
@@ -186,10 +186,10 @@ class EtatsService
             $lignes, ['TOTAL', '', '', $t['initial'], $t['cout'], Argent::moins($t['cout'], $t['initial']), $t['paye'], Argent::taux($t['paye'], $t['cout'])]);
     }
 
-    /** Engagements visibles selon les filtres de situation (mêmes critères que les indicateurs). */
-    private function requeteEngagements(array $f)
+    /** Dépenses visibles selon les filtres de situation (mêmes critères que les indicateurs). */
+    private function requeteDepenses(array $f)
     {
-        return M\Engagement::query()
+        return M\Operation::query()
             ->when($f['exercice_id'] ?? null, fn ($q, $v) => $q->where('exercice_id', $v))
             ->when($f['direction_id'] ?? null, fn ($q, $v) => $q->where('direction_id', $v))
             ->when(isset($f['directions']), fn ($q) => $q->whereIn('direction_id', $f['directions'] ?: [0]))
@@ -200,73 +200,71 @@ class EtatsService
             ->when($f['pip'] ?? null, fn ($q, $v) => $q->where('inscrit_pip', $v === 'oui'));
     }
 
-    private function periode($q, array $f, string $colonne)
+    /**
+     * Saisies d'un type de phase, à leur date (rectifications et annulations comprises).
+     * Les saisies rejetées, retirées ou en attente restent listées avec leur statut mais ne comptent pas.
+     */
+    private function saisies(string $titre, string $sousTitre, array $f, string $type): Etat
     {
-        return $q->when($f['date_du'] ?? null, fn ($q, $d) => $q->whereDate($colonne, '>=', $d))
-            ->when($f['date_au'] ?? null, fn ($q, $d) => $q->whereDate($colonne, '<=', $d));
+        $liste = M\Evenement::whereIn('operation_id', $this->requeteDepenses($f)->select('id'))->where('type_phase', $type)
+            ->when($f['date_du'] ?? null, fn ($q, $d) => $q->whereDate('date_evenement', '>=', $d))
+            ->when($f['date_au'] ?? null, fn ($q, $d) => $q->whereDate('date_evenement', '<=', $d))
+            ->with(['operation.source', 'operation.ptba', 'operation.categorie', 'operation.ligne', 'compte'])->orderBy('date_evenement')->orderBy('id')->get();
+        $paiement = $type === 'decaissement';
+        $colonnes = array_merge([['Dépense', 'texte'], ['N°', 'texte'], ['Nature', 'texte'], ['Date', 'texte'], ['PTBA / catégorie', 'texte'], ['Ligne', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte']],
+            $paiement ? [['Mode', 'texte'], ['Transaction', 'texte']] : [['Objet', 'texte']], [['Montant', 'montant'], ['Statut', 'texte']]);
+        $lignes = $liste->map(fn ($e) => array_merge([$e->operation->reference, (string) $e->id, M\Evenement::NATURES[$e->nature], $e->date_evenement->format('d/m/Y'),
+            $e->operation->ptba?->code ?? $e->operation->categorie?->libelle, $e->operation->ligne->code, $e->operation->source->code, $e->operation->beneficiaire],
+            $paiement ? [M\Evenement::MODES_PAIEMENT[$e->mode_paiement] ?? '', $e->reference_transaction] : [$e->operation->objet],
+            [$e->montant, M\Evenement::STATUTS[$e->statut]]))->all();
+        $vides = array_fill(0, count($colonnes) - 3, '');
+
+        return new Etat($titre, $sousTitre, $colonnes, $lignes,
+            array_merge(['TOTAL (validé)'], $vides, [Argent::somme($liste->where('statut', 'valide')->pluck('montant')), '']));
     }
 
-    /** Les saisies annulées restent listées, avec leur statut, mais ne comptent pas. */
-    private function totalDe(Collection $c, array $statuts): string
+    /** Dépenses et leurs montants validés par phase. */
+    private function depenses(string $titre, string $sousTitre, array $f): Etat
     {
-        return Argent::somme($c->filter(fn ($o) => in_array($o->statut->value, $statuts, true))->pluck('montant'));
-    }
-
-    private function engagements(string $titre, string $sousTitre, array $f): Etat
-    {
-        $liste = $this->periode($this->requeteEngagements($f), $f, 'date_engagement')
-            ->with(['source', 'ligne', 'ptba', 'categorie'])->orderBy('date_engagement')->orderBy('id')->get();
-        $degages = M\Degagement::whereIn('engagement_id', $liste->pluck('id'))->where('statut', 'valide')->get()->groupBy('engagement_id');
-        $net = fn ($e) => Argent::moins($e->montant, Argent::somme(($degages[$e->id] ?? collect())->pluck('montant')));
+        $liste = $this->requeteDepenses($f)->with(['source', 'ligne', 'ptba', 'categorie'])->orderBy('reference')->get();
+        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all());
+        $total = fn ($c) => Argent::somme(array_column($m, $c));
 
         return new Etat($titre, $sousTitre, [
-            ['Référence', 'texte'], ['Date', 'texte'], ['PTBA / catégorie', 'texte'], ['Ligne', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte'], ['Objet', 'texte'], ['PIP', 'texte'], ['Montant net', 'montant'], ['Statut', 'texte'],
-        ], $liste->map(fn ($e) => [$e->reference, $e->date_engagement->format('d/m/Y'), $e->ptba?->code ?? $e->categorie?->libelle, $e->ligne->code, $e->source->code, $e->beneficiaire, $e->objet, $e->inscrit_pip ? 'Oui' : 'Non', $net($e), $e->statut->label()])->all(),
-            ['TOTAL (hors annulés)', '', '', '', '', '', '', '', Argent::somme($liste->filter(fn ($e) => $e->statut->value === 'valide')->map($net)), '']);
+            ['Référence', 'texte'], ['PTBA / catégorie', 'texte'], ['Ligne', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte'], ['Objet', 'texte'], ['PIP', 'texte'],
+            ['Engagé', 'montant'], ['Ordonnancé', 'montant'], ['Décaissé', 'montant'],
+        ], $liste->map(fn ($e) => [$e->reference, $e->ptba?->code ?? $e->categorie?->libelle, $e->ligne->code, $e->source->code, $e->beneficiaire, $e->objet, $e->inscrit_pip ? 'Oui' : 'Non',
+            $m[$e->id]['engage'], $m[$e->id]['mandate'], $m[$e->id]['paye']])->all(),
+            ['TOTAL', '', '', '', '', '', '', $total('engage'), $total('mandate'), $total('paye')]);
     }
 
-    private function mandatements(string $titre, string $sousTitre, array $f): Etat
-    {
-        $liste = $this->periode(M\Mandatement::whereIn('engagement_id', $this->requeteEngagements($f)->select('id')), $f, 'date_mandat')
-            ->with(['engagement.source'])->orderBy('date_mandat')->orderBy('id')->get();
-
-        return new Etat($titre, $sousTitre, [['Référence', 'texte'], ['Date', 'texte'], ['Engagement', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte'], ['Service fait', 'texte'], ['Montant', 'montant'], ['Statut', 'texte']],
-            $liste->map(fn ($m) => [$m->reference, $m->date_mandat->format('d/m/Y'), $m->engagement->reference, $m->engagement->source->code, $m->beneficiaire, $m->service_fait_le->format('d/m/Y'), $m->montant, $m->statut->label()])->all(),
-            ['TOTAL (hors annulés)', '', '', '', '', '', $this->totalDe($liste, ['valide']), '']);
-    }
-
-    private function decaissements(string $titre, string $sousTitre, array $f): Etat
-    {
-        $mandats = M\Mandatement::whereIn('engagement_id', $this->requeteEngagements($f)->select('id'))->select('id');
-        $liste = $this->periode(M\Decaissement::whereIn('mandatement_id', $mandats), $f, 'date_paiement')
-            ->with(['mandatement.engagement.source', 'compte'])->orderBy('date_paiement')->orderBy('id')->get();
-
-        return new Etat($titre, $sousTitre, [['Référence', 'texte'], ['Date', 'texte'], ['Mandat', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte'], ['Mode', 'texte'], ['Transaction', 'texte'], ['Montant', 'montant'], ['Statut', 'texte']],
-            $liste->map(fn ($p) => [$p->reference, $p->date_paiement->format('d/m/Y'), $p->mandatement->reference, $p->mandatement->engagement->source->code, $p->beneficiaire, M\Decaissement::MODES[$p->mode_paiement], $p->reference_transaction, $p->montant, $p->statut->label()])->all(),
-            ['TOTAL (hors annulés)', '', '', '', '', '', '', $this->totalDe($liste, ['confirme']), '']);
-    }
-
-    /** Engagements non intégralement payés : affichés, sans report ni annulation automatique. */
+    /**
+     * Dépenses non intégralement décaissées : montant validé de la première phase du circuit moins le décaissé.
+     * Affichées, sans report ni annulation automatique.
+     */
     private function nonSoldes(string $titre, string $sousTitre, array $f): Etat
     {
         $lignes = [];
         $totaux = ['0', '0', '0', '0'];
-        $liste = $this->requeteEngagements($f)->where('statut', 'valide')->with(['source', 'ptba', 'exercice', 'degagements', 'mandatements.decaissements'])->orderBy('reference')->get();
+        $liste = $this->requeteDepenses($f)->with(['source', 'ptba', 'exercice'])->orderBy('reference')->get();
+        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all());
+        $premieres = M\Evenement::whereIn('operation_id', $liste->pluck('id')->all() ?: [0])->where('statut', 'valide')
+            ->whereRaw('evenements.ordre_phase = (SELECT MIN(cp.ordre) FROM circuit_phases cp JOIN operations o ON o.circuit_version_id = cp.circuit_version_id WHERE o.id = evenements.operation_id)')
+            ->toBase()->groupBy('operation_id')->selectRaw('operation_id, SUM(montant) as total')->pluck('total', 'operation_id');
         foreach ($liste as $e) {
-            $net = Argent::moins($e->montant, Argent::somme($e->degagements->where('statut.value', 'valide')->pluck('montant')));
-            $mandate = Argent::somme($e->mandatements->where('statut.value', 'valide')->pluck('montant'));
-            $paye = Argent::somme($e->mandatements->flatMap->decaissements->where('statut.value', 'confirme')->pluck('montant'));
-            $reste = Argent::moins($net, $paye);
+            $lance = Argent::str((string) ($premieres[$e->id] ?? '0'));
+            $reste = Argent::moins($lance, $m[$e->id]['paye']);
             if (! Argent::positif($reste)) {
                 continue;
             }
-            $lignes[] = [$e->reference, $e->exercice->annee, $e->ptba?->code ?? 'Hors PTBA', $e->source->code, $e->beneficiaire, $net, $mandate, $paye, $reste];
-            foreach ([$net, $mandate, $paye, $reste] as $i => $v) {
+            $valeurs = [$lance, $m[$e->id]['mandate'], $m[$e->id]['paye'], $reste];
+            $lignes[] = array_merge([$e->reference, $e->exercice->annee, $e->ptba?->code ?? 'Hors PTBA', $e->source->code, $e->beneficiaire], $valeurs);
+            foreach ($valeurs as $i => $v) {
                 $totaux[$i] = Argent::plus($totaux[$i], $v);
             }
         }
 
-        return new Etat($titre, $sousTitre, [['Référence', 'texte'], ['Exercice', 'texte'], ['Rattachement', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte'], ['Engagé net', 'montant'], ['Mandaté', 'montant'], ['Payé', 'montant'], ['Non soldé', 'montant']],
+        return new Etat($titre, $sousTitre, [['Référence', 'texte'], ['Exercice', 'texte'], ['Rattachement', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte'], ['Première phase', 'montant'], ['Ordonnancé', 'montant'], ['Décaissé', 'montant'], ['Non soldé', 'montant']],
             $lignes, array_merge(['TOTAL', '', '', '', ''], $totaux));
     }
 

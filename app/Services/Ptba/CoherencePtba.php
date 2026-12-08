@@ -106,7 +106,7 @@ class CoherencePtba
     }
 
     /**
-     * Les crédits ne descendent jamais sous le montant déjà engagé :
+     * Les crédits ne descendent jamais sous le montant déjà décaissé :
      * ligne × source, ce qui garantit tous les niveaux supérieurs.
      *
      * @return list<string>
@@ -118,14 +118,14 @@ class CoherencePtba
         $lignes = LigneBudgetaire::where('ptba_id', $version->ptba_id)->get()->keyBy('id');
         $erreurs = [];
         foreach (PositionCredit::whereIn('ligne_budgetaire_id', $lignes->keys())->get() as $position) {
-            $engage = $this->credits->engageActif([$position->id]);
+            $engage = $this->credits->consomme([$position->id]);
             if (! Argent::positif($engage)) {
                 continue;
             }
             $nouveau = Argent::somme($credits->where('ligne_budgetaire_id', $position->ligne_budgetaire_id)->where('source_id', $position->source_id)->pluck('montant'));
             if (Argent::superieur($engage, $nouveau)) {
                 $erreurs[] = 'Ligne '.$lignes[$position->ligne_budgetaire_id]->code.', source '.($sources[$position->source_id] ?? '').' : les crédits ('
-                    .Argent::format($nouveau).') passeraient sous le montant déjà engagé ('.Argent::format($engage).').';
+                    .Argent::format($nouveau).') passeraient sous le montant déjà décaissé ('.Argent::format($engage).').';
             }
         }
 

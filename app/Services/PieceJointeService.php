@@ -4,12 +4,15 @@ namespace App\Services;
 
 use App\Contracts\Dossier;
 use App\Models\ElementVersion;
+use App\Models\Evenement;
 use App\Models\PieceJointe;
 use App\Models\Projet;
 use App\Models\Ptba;
 use App\Models\Realisation;
 use App\Models\Tdr;
 use App\Models\User;
+use App\Services\Execution\DepenseService;
+use App\Support\Argent;
 use App\Support\Audit\Journal;
 use App\Support\Droits;
 use App\Support\RegleMetier;
@@ -34,10 +37,8 @@ class PieceJointeService
 
     /** objet => [permission de consultation, permission d'ajout] */
     public const OBJETS = [
-        'Engagement' => ['engagements.consulter', 'engagements.saisir'],
-        'Degagement' => ['engagements.consulter', 'engagements.saisir'],
-        'Mandatement' => ['mandatements.consulter', 'mandatements.saisir'],
-        'Decaissement' => ['decaissements.consulter', 'decaissements.saisir'],
+        // Saisie d'une dépense : les droits dépendent du type de sa phase (voir permissions()).
+        'Evenement' => ['engagements.consulter', 'engagements.saisir'],
         'Mobilisation' => ['financements.consulter', 'mobilisations.saisir'],
         'Marche' => ['marches.consulter', 'marches.gerer'],
         'Livrable' => ['marches.consulter', 'marches.gerer'],
@@ -70,14 +71,24 @@ class PieceJointeService
         };
     }
 
+    /** [permission de consultation, permission d'ajout] de l'objet. */
+    public function permissions(Model $objet): array
+    {
+        if ($objet instanceof Evenement) {
+            return [$objet->module().'.consulter', $objet->module().'.saisir'];
+        }
+
+        return self::OBJETS[class_basename($objet)];
+    }
+
     public function peutConsulter(Model $objet, User $user): bool
     {
-        return $user->peut(self::OBJETS[class_basename($objet)][0], $this->direction($objet));
+        return $user->peut($this->permissions($objet)[0], $this->direction($objet));
     }
 
     public function ajouter(Model $objet, UploadedFile $fichier, string $categorie, User $user): PieceJointe
     {
-        Droits::exiger($user, self::OBJETS[class_basename($objet)][1], $this->direction($objet));
+        Droits::exiger($user, $this->permissions($objet)[1], $this->direction($objet));
         $extension = strtolower($fichier->getClientOriginalExtension());
         RegleMetier::si(! isset(self::TYPES[$extension]), 'Type de fichier non autorisé (PDF, JPG, PNG, DOCX, XLSX).');
         RegleMetier::si(! in_array($fichier->getMimeType(), self::TYPES[$extension], true), 'Le contenu du fichier ne correspond pas à son extension.');
@@ -96,16 +107,27 @@ class PieceJointeService
     /** Les pièces d'une saisie annulée ou d'un budget initial figé sont conservées ; tout retrait est journalisé. */
     public function retirable(Model $objet, ?string $statut): bool
     {
-        return ! in_array($statut, ['annule', 'annulee', 'figee'], true);
+        // Saisie de dépense : pièces modifiables tant qu'elle attend, ou validée et non annulée.
+        if ($objet instanceof Evenement) {
+            return $statut === 'en_attente' || ($statut === 'valide' && $objet->nature === 'realisation'
+                && Argent::positif(app(DepenseService::class)->netSaisie($objet)));
+        }
+
+        return ! in_array($statut, ['annule', 'annulee', 'figee', 'rejete', 'retire'], true);
     }
 
     /** Le fichier reste sur le disque : seul son rattachement est retiré. */
     public function retirer(PieceJointe $piece, User $user): void
     {
         $objet = $this->objet($piece->objet_type, $piece->objet_id);
-        Droits::exiger($user, self::OBJETS[$piece->objet_type][1], $this->direction($objet));
+        Droits::exiger($user, $this->permissions($objet)[1], $this->direction($objet));
         $statut = $objet->getAttributes()['statut'] ?? null;
         RegleMetier::si(! $this->retirable($objet, $statut), 'Les pièces d\'une saisie annulée sont conservées.');
+        if ($objet instanceof Evenement) {
+            RegleMetier::si($statut === 'en_attente' && $objet->saisi_par !== $user->id, 'Seul l\'auteur d\'une saisie en attente en modifie les pièces.');
+            RegleMetier::si(in_array($piece->categorie, $objet->phase->pieces_requises ?? [], true)
+                && $objet->pieces()->where('categorie', $piece->categorie)->count() < 2, 'Cette pièce est exigée par la phase : ajoutez-en une autre avant de la retirer.');
+        }
         Journal::tracer('retrait_piece', $objet, ['piece' => $piece->nom_original, 'empreinte' => $piece->empreinte]);
         $piece->delete();
     }

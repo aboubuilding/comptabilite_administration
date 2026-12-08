@@ -17,8 +17,8 @@
                 </div>
                 <div class="col-lg-5 d-none d-lg-block">
                     {{-- Illustration : la chaîne de la dépense --}}
-                    <svg viewBox="0 0 420 300" role="img" aria-label="Chaîne engagement, mandatement, décaissement" class="w-100">
-                        @foreach (['Engagement' => 20, 'Mandatement' => 115, 'Décaissement' => 210] as $libelle => $y)
+                    <svg viewBox="0 0 420 300" role="img" aria-label="Chaîne de la dépense : engagement, ordonnancement, décaissement" class="w-100">
+                        @foreach (['Engagement' => 20, 'Ordonnancement' => 115, 'Décaissement' => 210] as $libelle => $y)
                             <rect x="{{ 20 + $loop->index * 70 }}" y="{{ $y }}" width="240" height="66" rx="12" fill="#fff" opacity="{{ 0.96 - $loop->index * 0.06 }}"/>
                             <circle cx="{{ 55 + $loop->index * 70 }}" cy="{{ $y + 33 }}" r="17" fill="#155c3d"/>
                             <text x="{{ 55 + $loop->index * 70 }}" y="{{ $y + 39 }}" text-anchor="middle" fill="#fff" font-size="17" font-weight="700">{{ $loop->iteration }}</text>
@@ -42,9 +42,9 @@
     </div></section>
 
     <section class="section"><div class="container">
-        <h2 class="h3">La chaîne engagement, mandatement, décaissement</h2>
+        <h2 class="h3">Une chaîne de la dépense paramétrable</h2>
         <div class="row g-3 mt-1">
-            @foreach ([['Engagement', 'Il consomme les crédits dès son enregistrement. Un dépassement est refusé, même quand deux saisies arrivent au même instant.'], ['Mandatement', 'Après le service fait. Le cumul des mandats ne dépasse jamais l’engagement.'], ['Décaissement', 'Paiements partiels, référence de transaction unique : le double paiement est bloqué.']] as [$t, $x])
+            @foreach ([['Un circuit par organisation', 'Phases ordonnées, versionnées, avec validation et pièces exigées au choix pour chaque phase.'], ['Des phases bornées', 'Une phase ne dépasse jamais ce qui est validé dans la précédente ; corrections datées et motivées.'], ['Décaissement', 'Seul le décaissement consomme les crédits. Référence de transaction unique : le double paiement est bloqué.']] as [$t, $x])
                 <div class="col-md-4"><div class="carte h-100"><div class="carte-corps"><span class="badge text-bg-primary mb-2">Étape {{ $loop->iteration }}</span><h3 class="h5">{{ $t }}</h3><p class="mb-0">{{ $x }}</p></div></div></div>
             @endforeach
         </div>

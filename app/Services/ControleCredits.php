@@ -19,11 +19,11 @@ class ControleCredits
 {
     public function __construct(private readonly CreditRepositoryInterface $credits) {}
 
-    public function disponible(int $ligneId, int $sourceId, ?int $saufEngagement = null): string
+    public function disponible(int $ligneId, int $sourceId, ?int $saufOperation = null): string
     {
         $position = $this->credits->position($ligneId, $sourceId);
 
-        return Argent::moins($this->credits->creditEnVigueur($ligneId, $sourceId), $this->credits->engageActif([$position->id], $saufEngagement));
+        return Argent::moins($this->credits->creditEnVigueur($ligneId, $sourceId), $this->credits->consomme([$position->id], $saufOperation));
     }
 
     /**
@@ -51,7 +51,7 @@ class ControleCredits
         return $niveaux;
     }
 
-    public function exigerDisponible(LigneBudgetaire $ligne, int $sourceId, string $montant, ?int $saufEngagement = null): void
+    public function exigerDisponible(LigneBudgetaire $ligne, int $sourceId, string $montant, ?int $saufOperation = null): void
     {
         $version = $ligne->ptba_id ? $ligne->ptba()->first()->version_en_vigueur_id : null;
         $source = SourceFinancement::findOrFail($sourceId);
@@ -61,7 +61,7 @@ class ControleCredits
                 ->when($ligne->ptba_id, fn ($q) => $q->where('ptba_version_id', $version ?? 0), fn ($q) => $q->whereNull('ptba_version_id'))
                 ->pluck('montant'));
             $positions = PositionCredit::whereIn('ligne_budgetaire_id', $niveau['lignes'])->where('source_id', $sourceId)->pluck('id')->all();
-            $disponible = Argent::moins($credit, $this->credits->engageActif($positions, $saufEngagement));
+            $disponible = Argent::moins($credit, $this->credits->consomme($positions, $saufOperation));
             RegleMetier::si(Argent::superieur($montant, $disponible),
                 'Crédits insuffisants au niveau « '.$niveau['libelle'].' » pour la source '.$source->code.' : disponible '
                 .Argent::format($disponible).', demandé '.Argent::format($montant).'.');

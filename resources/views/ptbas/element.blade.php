@@ -6,7 +6,7 @@
         @if ($executable)
             @if (auth()->user()->peut('tdr.gerer', $ptba->direction_id))<a class="btn btn-sm btn-primary" href="{{ route('tdrs.create', ['activite' => $noeud->ptba_element_id]) }}"><i aria-hidden="true" class="bi bi-file-earmark-plus"></i> Ajouter un TDR</a>@endif
             @if (auth()->user()->peut('marches.gerer'))<a class="btn btn-sm btn-outline-primary" href="{{ route('marches.create', ['activite' => $noeud->ptba_element_id]) }}"><i aria-hidden="true" class="bi bi-briefcase"></i> Ajouter un marché</a>@endif
-            @if (auth()->user()->peut('engagements.saisir', $ptba->direction_id))<a class="btn btn-sm btn-outline-primary" href="{{ route('engagements.create', ['activite' => $noeud->ptba_element_id]) }}"><i aria-hidden="true" class="bi bi-pen"></i> Engager une dépense</a>@endif
+            @if (auth()->user()->peut('engagements.saisir', $ptba->direction_id))<a class="btn btn-sm btn-outline-primary" href="{{ route('depenses.create', ['activite' => $noeud->ptba_element_id]) }}"><i aria-hidden="true" class="bi bi-pen"></i> Nouvelle dépense</a>@endif
         @endif
     </x-slot:actions>
     <p><span class="badge text-bg-light border">{{ $estActivite ? 'Activité' : 'Composante' }}</span> {{ \App\Models\PtbaVersion::STATUTS[$version->statut] }}</p>
@@ -125,7 +125,7 @@
         @endif
         <table class="table table-sm align-middle" data-testid="budget-sources">
             <thead><tr><th>Source</th>@if (! $estActivite)<th class="montant">Part fixée</th>@endif<th class="montant">{{ $estActivite ? 'Crédit' : 'Activités' }}</th>
-                <th class="montant">Engagé</th><th class="montant">Mandaté</th><th class="montant">Décaissé</th><th class="montant">Taux de décaissement</th></tr></thead>
+                <th class="montant">Engagé</th><th class="montant">Ordonnancé</th><th class="montant">Décaissé</th><th class="montant">Taux de décaissement</th></tr></thead>
             <tbody>
             @forelse ($lignesSources as $s)
                 @php $x = $executionSources[$s->id] ?? null; $b = $budgetSources[$s->id] ?? '0'; @endphp

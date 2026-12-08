@@ -9,12 +9,15 @@ use App\Models\AffectationRole;
 use App\Models\Bailleur;
 use App\Models\CategorieDepense;
 use App\Models\Circuit;
+use App\Models\CircuitPhase;
 use App\Models\CompteTresorerie;
 use App\Models\Direction;
+use App\Models\Evenement;
 use App\Models\Exercice;
 use App\Models\Fournisseur;
 use App\Models\Indicateur;
 use App\Models\LigneBudgetaire;
+use App\Models\Operation;
 use App\Models\Organisation;
 use App\Models\Ptba;
 use App\Models\Role;
@@ -23,10 +26,7 @@ use App\Models\Service;
 use App\Models\SourceFinancement;
 use App\Models\User;
 use App\Services\Circuits\CircuitService;
-use App\Services\Execution\DecaissementService;
-use App\Services\Execution\DegagementService;
-use App\Services\Execution\EngagementService;
-use App\Services\Execution\MandatementService;
+use App\Services\Execution\DepenseService;
 use App\Services\Execution\MobilisationService;
 use App\Services\LigneHorsService;
 use App\Services\MarcheService;
@@ -209,52 +209,52 @@ class DemoSeeder extends Seeder
         $abandonne = $tdr('A2.2', 'Atelier national (version abandonnée)', '3000000', '2026-06-01', '2026-06-30');
         $tdrs->annuler($abandonne, 'Remplacé par les ateliers régionaux (DÉMO)', $this->par('comptable'));
 
-        // ---------- Chaîne de la dépense ----------
-        $eng = app(EngagementService::class);
-        $mdt = app(MandatementService::class);
-        $pai = app(DecaissementService::class);
-
-        $engager = function (string $activite, string $source, string $montant, string $date, string $objet, string $fournisseur, array $extra = []) use ($eng, $ligne, $fournisseurs) {
-            $e = $eng->creer($extra + ['ligne_budgetaire_id' => $ligne($activite)->id, 'source_id' => $this->src[$source]->id, 'montant' => $montant, 'date_engagement' => $date,
+        // ---------- Chaîne de la dépense (circuit par défaut : ordonnancement → engagement → décaissement) ----------
+        $depenses = app(DepenseService::class);
+        $lancer = function (int $ligneId, string $source, string $montant, string $date, string $objet, string $fournisseur, array $extra = []) use ($depenses, $fournisseurs) {
+            $op = $depenses->lancer($extra + ['ligne_budgetaire_id' => $ligneId, 'source_id' => $this->src[$source]->id, 'montant' => $montant, 'date_evenement' => $date,
                 'objet' => "$objet (DÉMO)", 'fournisseur_id' => $fournisseurs[$fournisseur]->id], $this->par('comptable'));
-            $this->piece($e, 'justificatif', $this->u['comptable']);
+            $this->piece(Evenement::where('operation_id', $op->id)->firstOrFail(), 'justificatif', $this->u['comptable']);
 
-            return $e;
+            return $op;
         };
-        $e1 = $engager('A1.1', 'ETAT', '9000000', '2026-03-05', 'Première tranche de formation', 'F001', ['marche_id' => $marche->id]);
-        $e2 = $engager('A1.1', 'BM', '8000000', '2026-04-10', 'Deuxième tranche de formation', 'F001', ['marche_id' => $marche->id]);
-        $e3 = $engager('A1.2', 'BM', '12000000', '2026-04-22', 'Équipements pédagogiques', 'F002', ['tdr_id' => $tdrCentre->id]);
-        $e4 = $engager('A2.1', 'UE', '7000000', '2026-06-08', 'Étude diagnostique', 'F004', ['tdr_id' => $tdrEtude->id]);
+        $engager = fn (string $activite, string $source, string $montant, string $date, string $objet, string $fournisseur, array $extra = []) => $lancer($ligne($activite)->id, $source, $montant, $date, $objet, $fournisseur, $extra);
+        $saisir = function (Operation $op, string $type, string $montant, string $date, array $extra = [], ?string $piece = null) use ($depenses) {
+            $phase = CircuitPhase::where('circuit_version_id', $op->circuit_version_id)->where('type', $type)->firstOrFail();
+            $ev = $depenses->saisir($op, $phase, $extra + ['montant' => $montant, 'date_evenement' => $date], $this->par('comptable'));
+            if ($piece) {
+                $this->piece($ev, $piece, $this->u['comptable']);
+            }
+
+            return $ev;
+        };
+        $payer = fn (Operation $op, string $montant, string $date, string $ref) => $saisir($op, 'decaissement', $montant, $date,
+            ['mode_paiement' => 'virement', 'compte_tresorerie_id' => $comptes['banque']->id, 'reference_transaction' => $ref], 'paiement');
+
+        $d1 = $engager('A1.1', 'ETAT', '9000000', '2026-03-05', 'Première tranche de formation', 'F001', ['marche_id' => $marche->id]);
+        $d2 = $engager('A1.1', 'BM', '8000000', '2026-04-10', 'Deuxième tranche de formation', 'F001', ['marche_id' => $marche->id]);
+        $d3 = $engager('A1.2', 'BM', '12000000', '2026-04-22', 'Équipements pédagogiques', 'F002', ['tdr_id' => $tdrCentre->id]);
+        $d4 = $engager('A2.1', 'UE', '7000000', '2026-06-08', 'Étude diagnostique', 'F004', ['tdr_id' => $tdrEtude->id]);
         $engager('A2.2', 'ETAT', '4500000', '2026-07-14', 'Ateliers de restitution', 'F004', ['tdr_id' => $tdrAteliers->id]);
         $engager('A1.2', 'ETAT', '3000000', '2026-11-12', 'Mobilier de salle', 'F002', ['tdr_id' => $tdrCentre->id]);
         $engager('A2.1', 'PNUD', '2500000', '2026-11-18', 'Appui technique', 'F003', ['tdr_id' => $tdrEtude->id]);
         $errone = $engager('A2.2', 'BM', '1000000', '2026-11-20', 'Reprographie saisie en double', 'F002');
-        $eng->annuler($errone, $this->par('comptable'), 'Saisie en double (DÉMO)');
+        $depenses->corriger(Evenement::where('operation_id', $errone->id)->firstOrFail(), 'annulation', ['date_evenement' => '2026-11-21', 'motif' => 'Saisie en double (DÉMO)'], $this->par('comptable'));
 
-        $mandater = function ($e, string $montant, string $date, array $extra = []) use ($mdt) {
-            $m = $mdt->creer($e, $extra + ['montant' => $montant, 'date_mandat' => $date, 'service_fait_le' => $date, 'service_fait_description' => 'Prestation réceptionnée conforme (DÉMO)'], $this->par('comptable'));
-            $this->piece($m, 'service_fait', $this->u['comptable']);
+        $saisir($d1, 'engagement', '9000000', '2026-05-10', ['facture_id' => $facture->id, 'observations' => 'Service fait : première session réceptionnée (DÉMO)'], 'facture');
+        $saisir($d3, 'engagement', '10000000', '2026-06-20', [], 'service_fait');
+        $saisir($d4, 'engagement', '4000000', '2026-08-03', [], 'service_fait');
+        $saisir($d2, 'engagement', '3000000', '2026-09-15', [], 'service_fait');
 
-            return $m;
-        };
-        $m1 = $mandater($e1, '9000000', '2026-05-10', ['facture_id' => $facture->id]);
-        $m2 = $mandater($e3, '10000000', '2026-06-20');
-        $m3 = $mandater($e4, '4000000', '2026-08-03');
-        $mandater($e2, '3000000', '2026-09-15');
+        $payer($d1, '5000000', '2026-05-25', 'VIR-DEMO-0001');
+        $payer($d1, '4000000', '2026-06-30', 'VIR-DEMO-0002');
+        $payer($d3, '6000000', '2026-07-15', 'VIR-DEMO-0003');
+        $payer($d3, '2000000', '2026-09-02', 'VIR-DEMO-0004');
+        $payer($d4, '4000000', '2026-09-20', 'VIR-DEMO-0005');
 
-        $payer = function ($m, string $montant, string $date, string $ref) use ($pai, $comptes) {
-            $p = $pai->creer($m, ['montant' => $montant, 'date_paiement' => $date, 'mode_paiement' => 'virement', 'compte_tresorerie_id' => $comptes['banque']->id, 'reference_transaction' => $ref], $this->par('comptable'));
-            $this->piece($p, 'paiement', $this->u['comptable']);
-
-            return $p;
-        };
-        $payer($m1, '5000000', '2026-05-25', 'VIR-DEMO-0001');
-        $payer($m1, '4000000', '2026-06-30', 'VIR-DEMO-0002');
-        $payer($m2, '6000000', '2026-07-15', 'VIR-DEMO-0003');
-        $payer($m2, '2000000', '2026-09-02', 'VIR-DEMO-0004');
-        $payer($m3, '4000000', '2026-09-20', 'VIR-DEMO-0005');
-
-        app(DegagementService::class)->creer($e4, ['montant' => '500000', 'motif' => 'Reliquat d\'étude non consommé (DÉMO)'], $this->par('comptable'));
+        // Rectification datée : le reliquat de l'étude est libéré (l'ancien « dégagement »).
+        $depenses->corriger(Evenement::where('operation_id', $d4->id)->orderBy('id')->firstOrFail(), 'rectification',
+            ['montant' => '6500000', 'date_evenement' => '2026-10-01', 'motif' => 'Reliquat d\'étude non consommé (DÉMO)'], $this->par('comptable'));
 
         // Suivi physique : réalisations sur les résultats attendus.
         $suivi = app(SuiviPhysiqueService::class);
@@ -283,8 +283,9 @@ class DemoSeeder extends Seeder
         $ancien = $this->ptbaSimple('PTBA-DPSE-2025', 'Planification stratégique 2025 (DÉMO)', $ex[2025], $dir['DPSE'], '30000000', $projet->id);
         $mobilisations->creer(['source_id' => $this->src['ETAT']->id, 'ptba_id' => $ancien->id, 'montant' => '30000000', 'date_mobilisation' => '2025-02-01', 'justificatif' => 'Arrêté DÉMO 2025'], $this->par('comptable'));
         $ancienneLigne = LigneBudgetaire::where('ptba_id', $ancien->id)->first();
-        $ancienEng = $eng->creer(['ligne_budgetaire_id' => $ancienneLigne->id, 'source_id' => $this->src['ETAT']->id, 'montant' => '24000000', 'date_engagement' => '2025-03-10', 'objet' => 'Appui à la planification 2025 (DÉMO)', 'fournisseur_id' => $fournisseurs['F004']->id], $this->par('comptable'));
-        $payer($mandater($ancienEng, '18000000', '2025-07-01'), '18000000', '2025-07-30', 'VIR-DEMO-2025-01');
+        $ancienne = $lancer($ancienneLigne->id, 'ETAT', '24000000', '2025-03-10', 'Appui à la planification 2025', 'F004');
+        $saisir($ancienne, 'engagement', '18000000', '2025-07-01');
+        $payer($ancienne, '18000000', '2025-07-30', 'VIR-DEMO-2025-01');
         $ptbas->changerStatut($ancien->refresh(), StatutPtba::Cloture, $this->par('comptable'), 'Fin d\'exercice (DÉMO)');
         $ex[2025]->update(['statut' => 'cloture']);
 
@@ -306,9 +307,10 @@ class DemoSeeder extends Seeder
         $mobilisations->creer(['source_id' => $this->src['ETAT']->id, 'exercice_id' => $ex[2026]->id, 'montant' => '20000000', 'date_mobilisation' => '2026-01-20', 'justificatif' => 'Délégation de crédits DÉMO'], $this->par('comptable'));
 
         foreach ([['HP-FONCT', '3200000', '2026-03-18', 'Fournitures de bureau', 'F002', false, true], ['HP-MAINT', '2750000', '2026-05-12', 'Contrat de maintenance des serveurs', 'F003', true, true], ['HP-ENTR', '4100000', '2026-10-02', 'Réfection de la toiture', 'F005', false, false]] as $i => [$code, $montant, $date, $objet, $f, $inscritPip, $payerAussi]) {
-            $e = $eng->creer(['ligne_budgetaire_id' => $hors[$code]->id, 'source_id' => $this->src['ETAT']->id, 'montant' => $montant, 'date_engagement' => $date, 'objet' => "$objet (DÉMO)", 'fournisseur_id' => $fournisseurs[$f]->id, 'inscrit_pip' => $inscritPip, 'rubrique_pip_id' => $pip->id], $this->par('comptable'));
+            $e = $lancer($hors[$code]->id, 'ETAT', $montant, $date, $objet, $f, ['inscrit_pip' => $inscritPip, 'rubrique_pip_id' => $pip->id]);
             if ($payerAussi) {
-                $payer($mandater($e, $montant, $date), $montant, $date, 'VIR-DEMO-HP-'.$i);
+                $saisir($e, 'engagement', $montant, $date);
+                $payer($e, $montant, $date, 'VIR-DEMO-HP-'.$i);
             }
         }
     }
@@ -397,6 +399,6 @@ class DemoSeeder extends Seeder
         $this->src = ['ETAT' => SourceFinancement::where('code', 'ETAT')->first()];
         $f = Fournisseur::create(['code' => 'F001', 'raison_sociale' => 'Forages du Nord DÉMO', 'type' => 'entreprise', 'identifiant_fiscal' => 'IFU-DEMO-1']);
         $ptba = $this->ptbaSimple('PTBA-DT-2026', 'Hydraulique villageoise (DÉMO Eau)', $ex, $dir, '75000000');
-        app(EngagementService::class)->creer(['ligne_budgetaire_id' => LigneBudgetaire::where('ptba_id', $ptba->id)->value('id'), 'source_id' => $this->src['ETAT']->id, 'montant' => '22000000', 'date_engagement' => '2026-05-04', 'objet' => 'Forage de trois puits (DÉMO Eau)', 'fournisseur_id' => $f->id], $this->par('comptable'));
+        app(DepenseService::class)->lancer(['ligne_budgetaire_id' => LigneBudgetaire::where('ptba_id', $ptba->id)->value('id'), 'source_id' => $this->src['ETAT']->id, 'montant' => '22000000', 'date_evenement' => '2026-05-04', 'objet' => 'Forage de trois puits (DÉMO Eau)', 'fournisseur_id' => $f->id], $this->par('comptable'));
     }
 }

@@ -18,8 +18,9 @@ class Facture extends Modele
         return $this->belongsTo(Marche::class);
     }
 
-    public function mandatements()
+    /** Saisies de dépense qui citent la facture. */
+    public function evenements()
     {
-        return $this->hasMany(Mandatement::class);
+        return $this->hasMany(Evenement::class);
     }
 }

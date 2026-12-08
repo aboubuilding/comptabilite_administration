@@ -15,10 +15,10 @@
         <x-kpi libelle="PTBA" :valeur="$ptbas->count()" :detail="$ptbas->where('statut.value', 'en_execution')->count().' en cours'" :lien="auth()->user()->peut('ptba.consulter') ? route('ptbas.index', ['exercice_id' => $filtres['exercice_id'] ?? 'tous']) : null" />
         <x-kpi libelle="Budget prévisionnel" :valeur="Argent::format($totaux['credit'])" :detail="'PTBA : '.Argent::format($totauxPtba['credit'], false)" :lien="$lien(['par' => 'ptba'])" />
         <x-kpi libelle="Engagé" :valeur="Argent::format($totaux['engage'])" :lien="$lien(['par' => 'ligne'])" />
-        <x-kpi libelle="Mandaté" :valeur="Argent::format($totaux['mandate'])" :lien="$lien(['par' => 'ligne'])" />
+        <x-kpi libelle="Ordonnancé" :valeur="Argent::format($totaux['mandate'])" :lien="$lien(['par' => 'ligne'])" />
         <x-kpi libelle="Décaissé" :valeur="Argent::format($totaux['paye'])" :lien="$lien(['par' => 'ligne'])" />
         <x-kpi libelle="Solde disponible" :valeur="Argent::format($totaux['disponible'])" :lien="$lien(['par' => 'source'])" />
-        <x-kpi libelle="Taux d'engagement des PTBA" :valeur="Argent::formatTaux($totauxPtba['taux_engagement'])" :detail="'Mandatement '.Argent::formatTaux($totauxPtba['taux_mandatement']).' · décaissement '.Argent::formatTaux($totauxPtba['taux_decaissement'])" :lien="$lien(['rattachement' => 'ptba', 'par' => 'ptba'])" />
+        <x-kpi libelle="Taux d'engagement des PTBA" :valeur="Argent::formatTaux($totauxPtba['taux_engagement'])" :detail="'Ordonnancement '.Argent::formatTaux($totauxPtba['taux_mandatement']).' · décaissement '.Argent::formatTaux($totauxPtba['taux_decaissement'])" :lien="$lien(['rattachement' => 'ptba', 'par' => 'ptba'])" />
         <x-kpi libelle="Exécution physique" :valeur="Argent::formatTaux($tauxPhysique)" detail="Pondéré par le coût des activités" :lien="auth()->user()->peut('ptba.consulter') ? route('suivi') : null" />
     </div>
     <div class="row">
@@ -30,10 +30,10 @@
         <div class="col-lg-6"><x-carte titre="Activités en retard" :corps="false"><table class="table table-sm"><tbody>
             @forelse ($retards->take(8) as $a)<tr><td><a href="{{ route('activites', ['ptba_id' => $a['ptba']->id, 'retard' => 1, 'exercice_id' => $a['ptba']->exercice_id]) }}">{{ $a['noeud']->code }} — {{ $a['noeud']->libelle }}</a><div class="small text-muted">{{ $a['ptba']->code }} · fin prévue @date($a['noeud']->date_fin)</div></td><td class="montant">@taux($a['taux'])</td></tr>@empty<tr><td class="text-muted">Aucune activité en retard.</td></tr>@endforelse
         </tbody></table></x-carte></div>
-        <div class="col-lg-6"><x-carte titre="Mandats à payer" :corps="false">
-            <x-slot:actions>@can('mandatements.consulter')<a class="small" href="{{ route('mandatements.index', $listes + ['a_payer' => 1]) }}">Tout voir ({{ $aPayer->count() }})</a>@endcan</x-slot:actions>
-            <table class="table table-sm"><tbody>@forelse ($aPayer->take(8) as $x)<tr><td><a href="{{ route('mandatements.show', $x['m']) }}">{{ $x['m']->reference }}</a> <span class="small">{{ $x['m']->beneficiaire }}</span></td><td class="montant">@nombre($x['reste'])</td></tr>@empty<tr><td class="text-muted">Aucun reste à payer.</td></tr>@endforelse</tbody></table></x-carte></div>
-        <div class="col-12"><x-carte titre="Dernières opérations" :corps="false"><table class="table table-sm"><tbody>@forelse ($recentes as $e)<tr><td><a href="{{ route('engagements.show', $e) }}">{{ $e->reference }}</a></td><td>{{ $e->objet }}</td><td class="montant">@nombre($e->montant)</td><td><x-statut :statut="$e->statut" /></td><td class="small text-muted">{{ $e->updated_at->format('d/m/Y H:i') }}</td></tr>@empty<tr><td class="text-muted">Aucune opération.</td></tr>@endforelse</tbody></table></x-carte></div>
+        <div class="col-lg-6"><x-carte titre="Saisies à valider" :corps="false">
+            <x-slot:actions>@if ($aValider->isNotEmpty())<a class="small" href="{{ route('depenses.index', ['a_valider' => 1, 'exercice_id' => 'tous']) }}">Tout voir ({{ $aValider->count() }})</a>@endif </x-slot:actions>
+            <table class="table table-sm" data-testid="a-valider-tdb"><tbody>@forelse ($aValider->take(8) as $x)<tr><td><a href="{{ route('depenses.show', $x->operation_id) }}">{{ $x->operation->reference }}</a> <span class="small">{{ $x->phase->libelle }} · {{ $x->operation->beneficiaire }}</span></td><td class="montant">@nombre($x->montant)</td></tr>@empty<tr><td class="text-muted">Aucune saisie à valider.</td></tr>@endforelse</tbody></table></x-carte></div>
+        <div class="col-12"><x-carte titre="Dernières dépenses" :corps="false"><table class="table table-sm"><tbody>@forelse ($recentes as $e)<tr><td><a href="{{ route('depenses.show', $e) }}">{{ $e->reference }}</a></td><td>{{ $e->objet }}</td><td>{{ $e->beneficiaire }}</td><td class="small text-muted">{{ $e->updated_at->format('d/m/Y H:i') }}</td></tr>@empty<tr><td class="text-muted">Aucune dépense.</td></tr>@endforelse</tbody></table></x-carte></div>
     </div>
     @endif
 </x-layouts.app>

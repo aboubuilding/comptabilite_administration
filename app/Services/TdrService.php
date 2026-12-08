@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Enums\StatutOperation;
 use App\Enums\StatutPtba;
 use App\Enums\TypeElement;
 use App\Models\ElementVersion;
@@ -79,9 +78,9 @@ class TdrService
             $ptba = $this->verrouillerPtba($tdr->ptba_id);
             $t = Tdr::whereKey($tdr->id)->lockForUpdate()->firstOrFail();
             RegleMetier::si(! $t->estActif(), 'Un TDR annulé ne se modifie plus.');
-            $engage = $this->credits->engageActifTdr($t->id);
-            RegleMetier::si(Argent::superieur($engage, $champs['montant']),
-                'Le montant du TDR ne peut pas descendre sous le montant engagé ('.Argent::format($engage).').');
+            $decaisse = $this->credits->consommeSur('tdr_id', $t->id);
+            RegleMetier::si(Argent::superieur($decaisse, $champs['montant']),
+                'Le montant du TDR ne peut pas descendre sous le montant décaissé ('.Argent::format($decaisse).').');
             $augmente = Argent::superieur($champs['montant'], $t->montant);
             $t->update($champs);
             if ($augmente) {
@@ -100,8 +99,8 @@ class TdrService
             Ptba::whereKey($tdr->ptba_id)->lockForUpdate()->first();
             $t = Tdr::whereKey($tdr->id)->lockForUpdate()->firstOrFail();
             RegleMetier::si(! $t->estActif(), 'Ce TDR est déjà annulé.');
-            RegleMetier::si($t->engagements()->whereIn('statut', StatutOperation::ACTIFS)->exists(),
-                'Annulation impossible : des engagements s\'appuient sur ce TDR.');
+            RegleMetier::si($this->credits->dependances('tdr_id', $t->id),
+                'Annulation impossible : des dépenses en cours s\'appuient sur ce TDR.');
             $t->update(['statut' => 'annule', 'motif_annulation' => $motif, 'annule_par' => $user->id, 'annule_le' => now()]);
             Journal::tracer('annulation', $t, null, null, $motif);
         }, 3);

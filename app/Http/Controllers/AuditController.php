@@ -38,34 +38,34 @@ class AuditController extends Controller
     public function parcours(Request $request)
     {
         $q = trim((string) $request->query('q'));
-        $engagements = M\Engagement::with(['ptba', 'source'])
+        $operations = M\Operation::with(['ptba', 'source'])
             ->when($q !== '', function ($r) use ($q) {
-                $mandats = M\Mandatement::where('reference', 'like', "%$q%")->pluck('engagement_id');
-                $paiements = M\Mandatement::whereIn('id', M\Decaissement::where('reference', 'like', "%$q%")->orWhere('reference_transaction', 'like', "%$q%")->pluck('mandatement_id'))->pluck('engagement_id');
-                $r->where(fn ($r) => $r->where('reference', 'like', "%$q%")->orWhere('objet', 'like', "%$q%")->orWhere('beneficiaire', 'like', "%$q%")->orWhereIn('id', $mandats->merge($paiements)));
+                $transactions = M\Evenement::where('reference_transaction', 'like', "%$q%")->select('operation_id');
+                $r->where(fn ($r) => $r->where('reference', 'like', "%$q%")->orWhere('objet', 'like', "%$q%")->orWhere('beneficiaire', 'like', "%$q%")->orWhereIn('id', $transactions));
             })->latest('id')->paginate(20)->withQueryString();
 
-        return view('audit.parcours', compact('engagements'));
+        return view('audit.parcours', compact('operations'));
     }
 
-    public function dossier(M\Engagement $engagement)
+    public function dossier(M\Operation $operation)
     {
-        $engagement->load(['ptba.direction', 'exercice', 'ligne', 'source', 'direction', 'fournisseur', 'marche.etapes', 'categorie', 'degagements', 'mandatements.decaissements', 'mandatements.facture']);
-        // Chemin dans la hiérarchie du PTBA, de l'axe à la ligne.
+        $operation->load(['ptba.direction', 'exercice', 'ligne', 'source', 'direction', 'fournisseur', 'marche', 'tdr', 'categorie', 'circuitVersion.circuit',
+            'evenements.saisisseur', 'evenements.validePar', 'evenements.phase']);
+        // Chemin dans la hiérarchie du PTBA, de la composante à la ligne.
         $chemin = [];
-        if ($engagement->ptba) {
-            $noeuds = M\ElementVersion::with('element')->where('ptba_version_id', $engagement->ptba->version_en_vigueur_id)->get()->keyBy('ptba_element_id');
-            for ($n = $noeuds->get($engagement->ligne->ptba_element_id); $n; $n = $noeuds->get($n->parent_element_id)) {
+        if ($operation->ptba) {
+            $noeuds = M\ElementVersion::with('element')->where('ptba_version_id', $operation->ptba->version_en_vigueur_id)->get()->keyBy('ptba_element_id');
+            for ($n = $noeuds->get($operation->ligne->ptba_element_id); $n; $n = $noeuds->get($n->parent_element_id)) {
                 array_unshift($chemin, $n);
             }
         }
-        $objets = collect([$engagement])->concat($engagement->degagements)->concat($engagement->mandatements)->concat($engagement->mandatements->flatMap->decaissements);
+        $objets = collect([$operation])->concat($operation->evenements);
         $evenements = $this->journal()->where(function ($q) use ($objets) {
             foreach ($objets->groupBy(fn ($o) => class_basename($o)) as $type => $groupe) {
                 $q->orWhere(fn ($q) => $q->where('objet_type', $type)->whereIn('objet_id', $groupe->pluck('id')));
             }
         })->orderBy('id')->get();
 
-        return view('audit.dossier', ['e' => $engagement, 'chemin' => $chemin, 'objets' => $objets, 'evenements' => $evenements]);
+        return view('audit.dossier', ['e' => $operation, 'chemin' => $chemin, 'saisies' => $operation->evenements, 'evenements' => $evenements]);
     }
 }

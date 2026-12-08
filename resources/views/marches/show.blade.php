@@ -21,8 +21,8 @@
         <x-avancement :base="$plafond" :engage="$suivi['engage']" :mandate="$suivi['mandate']" :paye="$suivi['paye']" data-testid="avancement-marche" />
     </x-carte>
     <div class="row g-2 mb-3">
-        <x-kpi libelle="Plafond (marché et avenants)" :valeur="Argent::format($plafond)" /><x-kpi libelle="Engagé" :valeur="Argent::format($engage)" :detail="'Reste à engager : '.Argent::format($reste)" />
-        <x-kpi libelle="Facturé" :valeur="Argent::format($facture)" /><x-kpi libelle="Payé" :valeur="Argent::format($paye)" />
+        <x-kpi libelle="Plafond (marché et avenants)" :valeur="Argent::format($plafond)" /><x-kpi libelle="Décaissé" :valeur="Argent::format($decaisse)" :detail="'Reste à décaisser : '.Argent::format($reste)" />
+        <x-kpi libelle="Facturé" :valeur="Argent::format($facture)" /><x-kpi libelle="Engagé" :valeur="Argent::format($suivi['engage'])" />
     </div>
     <div class="row">
         <div class="col-lg-6"><x-carte titre="Avenants">
@@ -50,12 +50,10 @@
         @include('marches.table-livrables', ['livrables' => $marche->livrables, 'avecMarche' => false])
     </x-carte>
     <div class="row">
-        <div class="col-lg-6"><x-carte titre="Engagements et mandats liés" :corps="false"><table class="table table-sm"><tbody>
-            @forelse ($engagements as $e)<tr><td><a href="{{ route('engagements.show', $e) }}">{{ $e->reference }}</a></td><td class="montant">@montant($e->montant)</td><td><x-statut :statut="$e->statut" /></td></tr>
-                @foreach ($e->mandatements as $m)<tr><td class="ps-4"><a href="{{ route('mandatements.show', $m) }}">{{ $m->reference }}</a></td><td class="montant">@montant($m->montant)</td><td><x-statut :statut="$m->statut" /></td></tr>@endforeach
-            @empty<tr><td class="text-muted">Aucun engagement lié.</td></tr>@endforelse
-        </tbody></table></x-carte>
-        <x-carte titre="Paiements liés" :corps="false"><table class="table table-sm"><tbody>@forelse ($paiements as $p)<tr><td><a href="{{ route('decaissements.show', $p) }}">{{ $p->reference }}</a></td><td class="montant">@montant($p->montant)</td><td><x-statut :statut="$p->statut" /></td></tr>@empty<tr><td class="text-muted">Aucun paiement.</td></tr>@endforelse</tbody></table></x-carte></div>
+        <div class="col-lg-6"><x-carte titre="Dépenses liées" :corps="false"><table class="table table-sm"><thead><tr><th>Dépense</th><th class="montant">Engagé</th><th class="montant">Ordonnancé</th><th class="montant">Décaissé</th></tr></thead><tbody>
+            @forelse ($depenses as $e)<tr><td><a href="{{ route('depenses.show', $e) }}">{{ $e->reference }}</a></td><td class="montant">@nombre($montants[$e->id]['engage'])</td><td class="montant">@nombre($montants[$e->id]['mandate'])</td><td class="montant">@nombre($montants[$e->id]['paye'])</td></tr>
+            @empty<tr><td class="text-muted">Aucune dépense liée.</td></tr>@endforelse
+        </tbody></table></x-carte></div>
         <div class="col-lg-6"><x-pieces :objet="$marche" titre="Pièces du marché" :categories="['contrat' => 'Contrat ou bon de commande', 'passation' => 'Pièce de passation', 'justificatif' => 'Autre pièce']" /></div>
     </div>
 

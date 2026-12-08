@@ -3,9 +3,7 @@
 use App\Models as M;
 use App\Repositories\Interfaces\CreditRepositoryInterface;
 use App\Repositories\Interfaces\SituationRepositoryInterface;
-use App\Services\Execution\DecaissementService;
-use App\Services\Execution\DegagementService;
-use App\Services\Execution\EngagementService;
+use App\Services\Execution\DepenseService;
 use App\Services\MarcheService;
 use App\Services\Ptba\ArbreBudgetaire;
 use App\Services\Ptba\PtbaService;
@@ -40,73 +38,82 @@ it('crée un TDR sur une activité, utilisable aussitôt', function () {
 
     $tdr = nouveauTdr($this->m, $ptba);
     expect($tdr->reference)->toStartWith('TDR-')->and($tdr->statut)->toBe('actif')
-        ->and($this->m->engagement($ptba, '1000000', ['tdr_id' => $tdr->id])->tdr_id)->toBe($tdr->id);
+        ->and($this->m->depense($ptba, '1000000', ['tdr_id' => $tdr->id])->tdr_id)->toBe($tdr->id);
 });
 
-it('plafonne les engagements au montant du TDR', function () {
+it('plafonne le décaissement au montant du TDR, toutes dépenses confondues', function () {
     $ptba = $this->m->ptba();
     $tdr = nouveauTdr($this->m, $ptba, '10000000');
-    $this->m->engagement($ptba, '9000000', ['tdr_id' => $tdr->id]);
-
-    refuse(fn () => $this->m->engagement($ptba, '1000001', ['tdr_id' => $tdr->id]), 'Montant du TDR dépassé');
-    expect($this->m->engagement($ptba, '1000000', ['tdr_id' => $tdr->id])->exists)->toBeTrue();
+    $this->m->depensePayee($ptba, '9000000', ['tdr_id' => $tdr->id]);
+    // La première phase n'est pas plafonnée par le TDR ; le décaissement l'est.
+    $op = $this->m->depense($ptba, '2000000', ['tdr_id' => $tdr->id]);
+    $this->m->saisir($op, 'engagement', '2000000');
+    refuse(fn () => $this->m->payer($op, '1000001'), 'Montant du TDR');
+    expect($this->m->payer($op, '1000000')->statut)->toBe('valide');
 });
 
 it('reste facultatif, et exclut un TDR d\'une autre activité, annulé ou cumulé avec un marché', function () {
     $ptba = $this->m->ptba();
-    expect($this->m->engagement($ptba, '1000000')->tdr_id)->toBeNull();
+    expect($this->m->depense($ptba, '1000000')->tdr_id)->toBeNull();
 
     $autre = nouveauTdr($this->m, $ptba, '5000000', 'A2');
-    refuse(fn () => $this->m->engagement($ptba, '1000', ['tdr_id' => $autre->id]), 'relève d\'une autre activité');
+    refuse(fn () => $this->m->depense($ptba, '1000', ['tdr_id' => $autre->id]), 'relève d\'une autre activité');
 
     $tdr = nouveauTdr($this->m, $ptba);
     $marche = app(MarcheService::class)->enregistrer(saisieMarche($this->m, ['ligne_budgetaire_id' => $this->m->ligne($ptba)->id]), $this->m->u['compta']);
     // Le marché est lui aussi un élément d'exécution : son activité vient de la ligne.
     expect($marche->activite_element_id)->toBe($this->m->ligne($ptba)->ptba_element_id);
-    refuse(fn () => $this->m->engagement($ptba, '1000', ['tdr_id' => $tdr->id, 'marche_id' => $marche->id]), 'pas aux deux');
+    refuse(fn () => $this->m->depense($ptba, '1000', ['tdr_id' => $tdr->id, 'marche_id' => $marche->id]), 'pas aux deux');
 
     $this->tdrs->annuler($tdr, 'Mission abandonnée', $this->m->u['compta']);
-    refuse(fn () => $this->m->engagement($ptba, '1000', ['tdr_id' => $tdr->id]), 'est annulé');
+    refuse(fn () => $this->m->depense($ptba, '1000', ['tdr_id' => $tdr->id]), 'est annulé');
 });
 
-it('refuse un engagement qui ne relève pas de l\'activité du marché', function () {
+it('refuse une dépense qui ne relève pas de l\'activité du marché', function () {
     $ptba = $this->m->ptba();
     $service = app(MarcheService::class);
     $marche = $service->enregistrer(saisieMarche($this->m, ['activite_element_id' => $this->m->ligne($ptba, 'A2')->ptba_element_id]), $this->m->u['compta']);
     $service->changerStatut($marche, 'attribue', null, $this->m->u['compta']);
-    refuse(fn () => $this->m->engagement($ptba, '1000', ['marche_id' => $marche->id]), 'relève d\'une autre activité');
+    refuse(fn () => $this->m->depense($ptba, '1000', ['marche_id' => $marche->id]), 'relève d\'une autre activité');
 });
 
-it('mesure l\'engagé, le mandaté et le décaissé d\'un TDR, dégagements déduits et annulations exclues', function () {
+it('mesure l\'engagé, l\'ordonnancé et le décaissé d\'un TDR, validés seulement, corrections comprises', function () {
     $ptba = $this->m->ptba();
     $u = $this->m->u['compta'];
+    $dep = app(DepenseService::class);
     $tdr = nouveauTdr($this->m, $ptba, '10000000');
-    $e = $this->m->engagement($ptba, '6000000', ['tdr_id' => $tdr->id]);
-    $mandat = $this->m->mandat($e, '4000000');
-    $this->m->paiement($mandat, '1500000');
-    app(DecaissementService::class)->annuler($this->m->paiement($mandat, '500000'), $u, 'Virement rejeté');
-    app(EngagementService::class)->annuler($this->m->engagement($ptba, '1000000', ['tdr_id' => $tdr->id]), $u, 'Doublon de saisie');
-    app(DegagementService::class)->creer($e, ['montant' => '500000', 'motif' => 'Reliquat libéré'], $u);
+    $op = $this->m->depense($ptba, '6000000', ['tdr_id' => $tdr->id]);
+    $eng = $this->m->saisir($op, 'engagement', '4000000');
+    $this->m->payer($op, '1500000');
+    $dep->corriger($this->m->payer($op, '500000'), 'annulation', ['date_evenement' => $this->m->jour('04-02'), 'motif' => 'Virement rejeté'], $u);
+    $doublon = $this->m->depense($ptba, '1000000', ['tdr_id' => $tdr->id]);
+    $dep->corriger(M\Evenement::where('operation_id', $doublon->id)->firstOrFail(), 'annulation', ['date_evenement' => $this->m->jour('04-02'), 'motif' => 'Doublon de saisie'], $u);
+    $dep->corriger(M\Evenement::where('operation_id', $op->id)->orderBy('id')->firstOrFail(), 'rectification', ['montant' => '5500000', 'date_evenement' => $this->m->jour('04-03'), 'motif' => 'Reliquat libéré'], $u);
 
     $suivi = app(CreditRepositoryInterface::class)->avancement('tdr_id', [$tdr->id])[$tdr->id];
-    expect($suivi)->toBe(['engage' => '5500000.00', 'mandate' => '4000000.00', 'paye' => '1500000.00']);
+    // Circuit par défaut : « mandate » = ordonnancé (première phase), « engage » = engagement.
+    expect($suivi)->toBe(['engage' => '4000000.00', 'mandate' => '5500000.00', 'paye' => '1500000.00']);
 
-    $this->actingAs($u)->get("/tdrs/{$tdr->id}")->assertOk()->assertSee('55,00 %')->assertSee('40,00 %')->assertSee('15,00 %');
+    $this->actingAs($u)->get("/tdrs/{$tdr->id}")->assertOk()->assertSee('40,00 %')->assertSee('55,00 %')->assertSee('15,00 %')->assertSee($op->reference);
     $this->get('/tdrs')->assertOk()->assertSee($tdr->reference)->assertSee('data-testid="avancement-paye"', false);
     expect(substr($this->get("/tdrs/{$tdr->id}/pdf")->assertOk()->getContent(), 0, 4))->toBe('%PDF');
 });
 
-it('protège le montant et l\'annulation d\'un TDR engagé, et trace les changements', function () {
+it('protège le montant et l\'annulation d\'un TDR utilisé, et trace les changements', function () {
     $ptba = $this->m->ptba();
     $u = $this->m->u['compta'];
     $tdr = nouveauTdr($this->m, $ptba, '10000000');
-    $e = $this->m->engagement($ptba, '4000000', ['tdr_id' => $tdr->id]);
+    $op = $this->m->depensePayee($ptba, '4000000', ['tdr_id' => $tdr->id]);
 
     refuse(fn () => $this->tdrs->modifier($tdr, ['titre' => 'Étude', 'montant' => '3999999'], $u), 'ne peut pas descendre');
-    refuse(fn () => $this->tdrs->annuler($tdr, 'Tentative d\'annulation', $u), 'des engagements s\'appuient');
+    refuse(fn () => $this->tdrs->annuler($tdr, 'Tentative d\'annulation', $u), 'des dépenses en cours');
     $this->tdrs->modifier($tdr, ['titre' => 'Étude révisée', 'montant' => '4000000'], $u);
 
-    app(EngagementService::class)->annuler($e, $u, 'Erreur de saisie');
+    // Toutes les saisies annulées, la dépense ne retient plus le TDR.
+    $dep = app(DepenseService::class);
+    foreach (M\Evenement::where('operation_id', $op->id)->orderByDesc('ordre_phase')->get() as $ev) {
+        $dep->corriger($ev, 'annulation', ['date_evenement' => $this->m->jour('05-01'), 'motif' => 'Erreur de saisie'], $u);
+    }
     $this->tdrs->annuler($tdr->fresh(), 'Mission abandonnée', $u);
     expect($tdr->fresh()->statut)->toBe('annule')
         ->and(M\JournalAudit::where('objet_type', 'Tdr')->where('objet_id', $tdr->id)->count())->toBeGreaterThanOrEqual(3);
@@ -122,7 +129,7 @@ it('cloisonne les TDR par organisation, y compris leurs pièces', function () {
     $ptbaB = $b->ptba('P-B');
     // Un TDR étranger n'existe pas pour l'autre organisation, même désigné par son identifiant.
     expect(M\Tdr::find($tdr->id))->toBeNull();
-    expect(fn () => $b->engagement($ptbaB, '1000', ['tdr_id' => $tdr->id]))->toThrow(ModelNotFoundException::class);
+    expect(fn () => $b->depense($ptbaB, '1000', ['tdr_id' => $tdr->id]))->toThrow(ModelNotFoundException::class);
     foreach (["/tdrs/{$tdr->id}", "/tdrs/{$tdr->id}/pdf", "/tdrs/{$tdr->id}/modifier", "/pieces/{$piece->id}", '/tdrs/creer?activite='.$tdr->activite_element_id] as $url) {
         Tenant::oublier();
         $this->actingAs($b->u['compta'])->get($url)->assertNotFound();
@@ -155,7 +162,8 @@ it('saisit le budget sur les activités et le cumule vers les composantes puis l
     $u = $this->m->u['compta'];
     refuse(fn () => $structure->definirBudgetActivite($this->m->noeud($ptba, 'C1'), '1000', [], $u), 'niveau d\'une activité');
 
-    $this->m->engagement($ptba, '7000000');
+    $op = $this->m->depense($ptba, '9000000');
+    $this->m->saisir($op, 'engagement', '7000000');
     app(PtbaService::class)->figerBudgetInitial($ptba, $u);
     $arbre = app(ArbreBudgetaire::class)->construire($ptba->fresh(), $v, app(SituationRepositoryInterface::class)->lignes(['ptba_id' => $ptba->id]));
     $c = $arbre['racines'][0];

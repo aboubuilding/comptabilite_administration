@@ -3,22 +3,28 @@
 namespace App\Models;
 
 use App\Contracts\Dossier;
-use App\Enums\StatutOperation;
-use App\Models\Concerns\AvecSaisie;
-use App\Models\Concerns\AvecPieces;
 use App\Support\Audit\Auditable;
 
-class Engagement extends Modele implements Dossier
+/**
+ * Dépense : rattachée à une ligne × source, elle suit les phases de la version de circuit figée à son lancement.
+ * Ses montants sont ceux de ses événements ; seul le décaissement consomme les crédits.
+ */
+class Operation extends Modele implements Dossier
 {
-    use Auditable, AvecSaisie, AvecPieces;
+    use Auditable;
 
-    protected $table = 'engagements';
+    protected $table = 'operations';
 
-    protected $casts = ['montant' => 'decimal:2', 'date_engagement' => 'date', 'statut' => StatutOperation::class, 'inscrit_pip' => 'boolean', 'soumis_le' => 'datetime', 'valide_le' => 'datetime', 'annule_le' => 'datetime'];
+    protected $casts = ['inscrit_pip' => 'boolean'];
 
-    public function ptba()
+    public function evenements()
     {
-        return $this->belongsTo(Ptba::class);
+        return $this->hasMany(Evenement::class)->orderBy('ordre_phase')->orderBy('date_evenement')->orderBy('id');
+    }
+
+    public function circuitVersion()
+    {
+        return $this->belongsTo(CircuitVersion::class, 'circuit_version_id');
     }
 
     public function exercice()
@@ -26,14 +32,14 @@ class Engagement extends Modele implements Dossier
         return $this->belongsTo(Exercice::class, 'exercice_id');
     }
 
+    public function ptba()
+    {
+        return $this->belongsTo(Ptba::class);
+    }
+
     public function ligne()
     {
         return $this->belongsTo(LigneBudgetaire::class, 'ligne_budgetaire_id');
-    }
-
-    public function position()
-    {
-        return $this->belongsTo(PositionCredit::class, 'position_credit_id');
     }
 
     public function source()
@@ -44,11 +50,6 @@ class Engagement extends Modele implements Dossier
     public function activite()
     {
         return $this->belongsTo(PtbaElement::class, 'activite_element_id');
-    }
-
-    public function operationElement()
-    {
-        return $this->belongsTo(PtbaElement::class, 'operation_element_id');
     }
 
     public function direction()
@@ -86,17 +87,10 @@ class Engagement extends Modele implements Dossier
         return $this->belongsTo(User::class, 'responsable_id');
     }
 
-    public function mandatements()
+    public function createur()
     {
-        return $this->hasMany(Mandatement::class)->orderBy('id');
+        return $this->belongsTo(User::class, 'cree_par');
     }
-
-    public function degagements()
-    {
-        return $this->hasMany(Degagement::class)->orderBy('id');
-    }
-
-
 
     public function directionDossier(): ?int
     {
@@ -105,11 +99,11 @@ class Engagement extends Modele implements Dossier
 
     public function libelleDossier(): string
     {
-        return 'Engagement '.$this->reference;
+        return 'Dépense '.$this->reference;
     }
 
     public function urlDossier(): string
     {
-        return route('engagements.show', $this->id);
+        return route('depenses.show', $this->id);
     }
 }

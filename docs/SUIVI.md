@@ -183,7 +183,42 @@ complète, mise à jour de ce fichier.
 - « La pièce est obligatoire si, lors de la planification, on a prévu un ajout obligatoire de la pièce » : une
   saisie sur une phase dont le circuit exige des pièces est refusée sans elles ; sinon les pièces restent facultatives.
 
-**Prochaine action :** confirmation de l'utilisateur sur le plan révisé du lot 6 (branche `lot-6-evenements`).
+- Plan révisé confirmé (« oui ») : lot 6a (dépenses par événements sur les circuits), puis 6b (crédits par
+  activité × source, devises) après validation.
+
+### Lot 6a (2026-12-08) : dépenses par événements, sur les circuits
+- Migration additive `create_operations_evenements` : `operations` (la dépense : référence DEP/DHP, circuit et version
+  figés au lancement, ligne, source, PTBA, activité, direction, catégorie, PIP, bénéficiaire, TDR ou marché, objet)
+  et `evenements` (une saisie : phase, nature réalisation / rectification / annulation, montant signé, date propre,
+  statut en attente / validé / rejeté / retiré, motif, auteur, valideur, facture, compte, mode et référence de
+  transaction, service fait). Clés composites avec l'organisation ; référence de transaction unique par compte
+  (colonne générée, hors rejets, retraits et corrections) ; déclencheurs interdisant toute suppression.
+  Permission `depenses.valider` ajoutée aux profils administrateur et comptable. Les anciennes tables
+  (engagements, mandatements, décaissements, dégagements) restent en place, vides, sans suppression.
+- Règles (`DepenseService`) : seul le décaissement consomme les crédits (disponible = crédits − décaissé, en attente
+  compris) ; la première saisie ne dépasse pas le disponible sans le réduire ; chaque phase reste dans le validé de la
+  phase précédente de la même dépense ; plafonds du TDR et du marché vérifiés au décaissement ; dates non futures,
+  dans l'exercice, pas avant la phase précédente ; pièces exigées par la phase obligatoires ; validation facultative
+  par phase (l'auteur ne valide pas, rejet motivé, retrait par l'auteur) ; rectification ou annulation d'une saisie
+  validée, motivée, à sa propre date, sans rendre la phase suivante supérieure. Verrous : PTBA → ligne → source →
+  marché → TDR → dépense ; jeton d'idempotence.
+- Écran unique « Dépenses » (menu Exécution) : liste filtrable (bouton « À valider »), création, fiche avec phases,
+  saisies, actions en fenêtres modales AJAX et pièces par saisie. Remplace les écrans engagements, mandats, paiements
+  (contrôleurs, services, modèles et vues retirés). Adaptés : TDR, marchés, fournisseurs, tableau de bord (« Saisies
+  à valider »), situation et états (mesures validées par type de phase), indicateurs, cohérence et import du PTBA
+  (une activité portant des dépenses ne se retire pas), audit (parcours d'une dépense), libellé « Ordonnancé ».
+- Démonstration régénérée (`DemoSeeder`) par le service ; base de travail `gestion_ptba` réinitialisée
+  (`migrate:fresh` autorisé pour ce lot) : 13 dépenses, 30 saisies.
+- Tests : `tests/Feature/DepenseTest.php` (21 : chaîne, plafonds, validation, pièces exigées, corrections, refus,
+  isolation) ; `tests/Concurrence` réécrit (décaissements et rectifications simultanés, double décaissement) ;
+  `PagesEtIsolationTest` (écritures croisées et administrateur général sur les saisies) ; E2E `02` réécrit
+  (chaîne, plafonds, annulation, rectification, parcours), `01`, `03`, `04` adaptés.
+- Incident : MySQL s'est arrêté pendant une exécution (« Out of memory », mémoire libre du poste faible) ;
+  relancé, et la requête `dependances()` (EXISTS sur un GROUP BY) simplifiée.
+- Non couvert en E2E : la validation (aucun circuit publié de la démonstration ne l'exige) ; couverte par Pest.
+- Vérifié : Pest 130/130 ; Playwright 20/20.
+
+**Prochaine action :** validation du lot 6a par l'utilisateur, puis plan du lot 6b.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.

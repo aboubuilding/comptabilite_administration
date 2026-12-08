@@ -104,7 +104,9 @@ it('programme les décaissements mensuels d\'une activité dans son budget et le
 
     // Décaissement d'avril comparé au programmé d'avril.
     $this->m->mobiliser('ETAT', '5000000', $this->ptba);
-    $this->m->paiement($this->m->mandat($this->m->engagement($this->ptba, '5000000'), '5000000'), '3000000');
+    $op = $this->m->depense($this->ptba, '5000000');
+    $this->m->saisir($op, 'engagement', '5000000');
+    $this->m->payer($op, '3000000');
     $mois = (int) substr($this->m->jour('04-01'), 5, 2);
     Tenant::oublier();
     $this->actingAs($this->u)->get("/ptbas/{$this->ptba->id}?onglet=suivi")->assertOk()

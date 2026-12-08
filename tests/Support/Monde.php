@@ -4,20 +4,21 @@ namespace Tests\Support;
 
 use App\Enums\TypeElement;
 use App\Models\AffectationRole;
+use App\Models\CircuitPhase;
 use App\Models\CompteTresorerie;
 use App\Models\Direction;
 use App\Models\ElementVersion;
+use App\Models\Evenement;
 use App\Models\Exercice;
 use App\Models\Fournisseur;
 use App\Models\LigneBudgetaire;
+use App\Models\Operation;
 use App\Models\Organisation;
 use App\Models\Ptba;
 use App\Models\Role;
 use App\Models\SourceFinancement;
 use App\Models\User;
-use App\Services\Execution\DecaissementService;
-use App\Services\Execution\EngagementService;
-use App\Services\Execution\MandatementService;
+use App\Services\Execution\DepenseService;
 use App\Services\Execution\MobilisationService;
 use App\Services\OrganisationService;
 use App\Services\PieceJointeService;
@@ -148,42 +149,59 @@ class Monde
         return LigneBudgetaire::where('ptba_id', $ptba->id)->where('code', $activite)->firstOrFail();
     }
 
-    public function engagement(Ptba $ptba, string $montant, array $extra = [])
+    /**
+     * Lance une dépense sur l'activité A1, source État. Circuit par défaut de l'organisation :
+     * Ordonnancement → Engagement → Décaissement, sans validation ; la première saisie est l'ordonnancement.
+     */
+    public function depense(Ptba $ptba, string $montant, array $extra = [], ?User $user = null): Operation
     {
         $this->activer();
 
-        return app(EngagementService::class)->creer($extra + ['ligne_budgetaire_id' => $this->ligne($ptba)->id, 'source_id' => $this->sources['ETAT']->id, 'montant' => $montant,
-            'date_engagement' => $this->jour('02-01'), 'objet' => 'Achat', 'fournisseur_id' => $this->fournisseur->id], $this->u['compta'])->refresh();
+        return app(DepenseService::class)->lancer($extra + ['ligne_budgetaire_id' => $this->ligne($ptba)->id, 'source_id' => $this->sources['ETAT']->id, 'montant' => $montant,
+            'date_evenement' => $this->jour('02-01'), 'objet' => 'Achat', 'fournisseur_id' => $this->fournisseur->id], $user ?? $this->u['compta'])->refresh();
     }
 
-    /** Données de saisie d'un engagement existant, pour une correction. */
-    public function saisieEngagement($e, array $changements = []): array
+    public function phase(Operation $op, string $type): CircuitPhase
     {
-        return $changements + $e->only(['ligne_budgetaire_id', 'source_id', 'montant', 'objet', 'fournisseur_id', 'marche_id', 'tdr_id'])
-            + ['date_engagement' => $e->date_engagement->toDateString()];
+        return CircuitPhase::where('circuit_version_id', $op->circuit_version_id)->where('type', $type)->firstOrFail();
     }
 
-    public function mandat($engagement, string $montant, array $extra = [])
+    /** Saisie d'une phase (type : ordonnancement, engagement, decaissement, autre). */
+    public function saisir(Operation $op, string $type, string $montant, array $extra = [], ?User $user = null): Evenement
     {
-        return app(MandatementService::class)->creer($engagement, $extra + ['montant' => $montant, 'date_mandat' => $this->jour('03-01'),
-            'service_fait_le' => $this->jour('03-01'), 'service_fait_description' => 'Reçu conforme'], $this->u['compta'])->refresh();
+        $this->activer();
+        $jours = ['ordonnancement' => '02-01', 'engagement' => '03-01', 'decaissement' => '04-01', 'autre' => '02-15'];
+
+        return app(DepenseService::class)->saisir($op, $this->phase($op, $type), $extra + ['montant' => $montant, 'date_evenement' => $this->jour($jours[$type])],
+            $user ?? $this->u['compta'])->refresh();
+    }
+
+    public function saisiePaiement(string $montant, ?string $transaction = null, array $extra = []): array
+    {
+        return $extra + ['montant' => $montant, 'date_evenement' => $this->jour('04-01'), 'mode_paiement' => 'virement',
+            'compte_tresorerie_id' => $this->banque->id, 'reference_transaction' => $transaction ?? 'TX-'.bin2hex(random_bytes(6))];
+    }
+
+    /** Décaissement d'une dépense (l'engagement validé doit le couvrir). */
+    public function payer(Operation $op, string $montant, ?string $transaction = null, array $extra = [], ?User $user = null): Evenement
+    {
+        return $this->saisir($op, 'decaissement', $montant, $this->saisiePaiement($montant, $transaction, $extra), $user);
+    }
+
+    /** Dépense complète : ordonnancée, engagée et décaissée du même montant. */
+    public function depensePayee(Ptba $ptba, string $montant, array $extra = []): Operation
+    {
+        $op = $this->depense($ptba, $montant, $extra);
+        $this->saisir($op, 'engagement', $montant);
+        $this->payer($op, $montant);
+
+        return $op;
     }
 
     public function mobiliser(string $source, string $montant, ?Ptba $ptba)
     {
         return app(MobilisationService::class)->creer(['source_id' => $this->sources[$source]->id, 'ptba_id' => $ptba?->id, 'exercice_id' => $this->exercice->id,
             'montant' => $montant, 'date_mobilisation' => $this->jour('01-15'), 'justificatif' => 'Avis'], $this->u['compta'])->refresh();
-    }
-
-    public function saisiePaiement(string $montant, ?string $transaction = null, array $extra = []): array
-    {
-        return $extra + ['montant' => $montant, 'date_paiement' => $this->jour('04-01'), 'mode_paiement' => 'virement',
-            'compte_tresorerie_id' => $this->banque->id, 'reference_transaction' => $transaction ?? 'TX-'.bin2hex(random_bytes(6))];
-    }
-
-    public function paiement($mandat, string $montant, ?string $transaction = null, array $extra = [])
-    {
-        return app(DecaissementService::class)->creer($mandat, $this->saisiePaiement($montant, $transaction, $extra), $this->u['compta'])->refresh();
     }
 
     public function piece($objet, string $categorie, User $user): void

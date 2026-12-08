@@ -58,6 +58,6 @@ class Ptba extends Modele
 
     public function aDesSaisies(): bool
     {
-        return Engagement::where('ptba_id', $this->id)->exists() || Mobilisation::where('ptba_id', $this->id)->exists() || Tdr::where('ptba_id', $this->id)->exists();
+        return Operation::where('ptba_id', $this->id)->exists() || Mobilisation::where('ptba_id', $this->id)->exists() || Tdr::where('ptba_id', $this->id)->exists();
     }
 }

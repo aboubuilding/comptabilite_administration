@@ -70,7 +70,7 @@
                 @if ($executable)
                     @if ($u->peut('tdr.gerer', $ptba->direction_id))<li><a class="dropdown-item" href="{{ route('tdrs.create', ['activite' => $id]) }}"><i aria-hidden="true" class="bi bi-file-earmark-plus"></i> Ajouter un TDR</a></li>@endif
                     @if ($u->peut('marches.gerer'))<li><a class="dropdown-item" href="{{ route('marches.create', ['activite' => $id]) }}"><i aria-hidden="true" class="bi bi-briefcase"></i> Ajouter un marché</a></li>@endif
-                    @if ($u->peut('engagements.saisir', $ptba->direction_id))<li><a class="dropdown-item" href="{{ route('engagements.create', ['activite' => $id]) }}"><i aria-hidden="true" class="bi bi-pen"></i> Engager une dépense</a></li>@endif
+                    @if ($u->peut('engagements.saisir', $ptba->direction_id))<li><a class="dropdown-item" href="{{ route('depenses.create', ['activite' => $id]) }}"><i aria-hidden="true" class="bi bi-pen"></i> Nouvelle dépense</a></li>@endif
                 @endif
                 @if ($modifiable)
                     @if ($activite)<li><a class="dropdown-item" href="{{ $fiche }}"><i aria-hidden="true" class="bi bi-pencil"></i> Modifier et résultats attendus</a></li>

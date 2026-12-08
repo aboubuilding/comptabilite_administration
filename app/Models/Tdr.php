@@ -35,9 +35,9 @@ class Tdr extends Modele
         return $this->belongsTo(User::class, 'responsable_id');
     }
 
-    public function engagements()
+    public function operations()
     {
-        return $this->hasMany(Engagement::class)->orderBy('id');
+        return $this->hasMany(Operation::class)->orderBy('id');
     }
 
     public function directionId(): ?int

@@ -5,7 +5,7 @@ use App\Enums\TypeElement;
 use App\Imports\ImportPtbaService;
 use App\Imports\ModelePtbaExcel;
 use App\Models as M;
-use App\Services\Execution\EngagementService;
+use App\Services\Execution\DepenseService;
 use App\Services\IndicateursService;
 use App\Services\LigneHorsService;
 use App\Services\Ptba\PtbaService;
@@ -31,19 +31,33 @@ function ligneHors(Monde $m, string $credit = '8000000'): M\LigneBudgetaire
         'direction_id' => $m->direction->id, 'credits' => [$m->sources['ETAT']->id => $credit]], $m->u['compta'])->refresh();
 }
 
-function engagerHors(Monde $m, M\LigneBudgetaire $l, string $montant, array $extra = [])
+/** Dépense hors PTBA (circuit hors PIP : ordonnancement → engagement → décaissement), engagée du même montant. */
+function engagerHors(Monde $m, M\LigneBudgetaire $l, string $montant, array $extra = []): M\Operation
 {
-    return app(EngagementService::class)->creer($extra + ['ligne_budgetaire_id' => $l->id, 'source_id' => $m->sources['ETAT']->id, 'montant' => $montant,
-        'date_engagement' => $m->jour('02-01'), 'objet' => 'Papeterie', 'beneficiaire' => 'Librairie'], $m->u['compta']);
+    $m->activer();
+    $op = app(DepenseService::class)->lancer($extra + ['ligne_budgetaire_id' => $l->id, 'source_id' => $m->sources['ETAT']->id, 'montant' => $montant,
+        'date_evenement' => $m->jour('02-01'), 'objet' => 'Papeterie', 'beneficiaire' => 'Librairie'], $m->u['compta']);
+    $m->saisir($op, 'engagement', $montant);
+
+    return $op;
+}
+
+/** Dépense du PTBA (ligne A1) ordonnancée et engagée du même montant. */
+function engager(Monde $m, M\Ptba $ptba, string $montant, array $extra = []): M\Operation
+{
+    $op = $m->depense($ptba, $montant, $extra);
+    $m->saisir($op, 'engagement', $montant);
+
+    return $op;
 }
 
 it('applique aussitôt les crédits hors PTBA et plafonne les dépenses', function () {
     $l = ligneHors($this->m, '1000');
-    engagerHors($this->m, $l, '1000');
+    $this->m->payer(engagerHors($this->m, $l, '1000'), '1000');
     refuse(fn () => engagerHors($this->m, $l, '1'), 'Crédits insuffisants');
     $s = app(LigneHorsService::class);
     $donnees = ['code' => $l->code, 'libelle' => 'F', 'categorie_depense_id' => $l->categorie_depense_id, 'direction_id' => $l->direction_id];
-    refuse(fn () => $s->enregistrer($donnees + ['credits' => [$this->m->sources['ETAT']->id => '999']], $this->m->u['compta'], $l), 'sous le montant engagé');
+    refuse(fn () => $s->enregistrer($donnees + ['credits' => [$this->m->sources['ETAT']->id => '999']], $this->m->u['compta'], $l), 'sous le montant décaissé');
     refuse(fn () => $s->enregistrer($donnees + ['credits' => [$this->m->sources['ETAT']->id => '2000']], $this->m->u['directeur'], $l), 'pas le droit');
     $s->enregistrer($donnees + ['credits' => [$this->m->sources['ETAT']->id => '1500']], $this->m->u['compta'], $l);
     expect(engagerHors($this->m, $l, '500')->exists)->toBeTrue();
@@ -51,7 +65,7 @@ it('applique aussitôt les crédits hors PTBA et plafonne les dépenses', functi
 
 it('ne modifie aucun taux des PTBA avec une dépense hors PTBA', function () {
     $ptba = $this->m->ptba();
-    $this->m->engagement($ptba, '10000000');
+    engager($this->m, $ptba, '10000000');
     $mesure = fn () => app(SituationService::class)->totaux(app(SituationService::class)->lignes(['exercice_id' => $this->m->exercice->id, 'rattachement' => 'ptba']));
     $avant = $mesure();
     engagerHors($this->m, ligneHors($this->m), '5000000');
@@ -63,8 +77,8 @@ it('ne modifie aucun taux des PTBA avec une dépense hors PTBA', function () {
 it('filtre séparément le rattachement au PTBA et l\'inscription au PIP (4 combinaisons)', function () {
     $ptba = $this->m->ptba();
     $hors = ligneHors($this->m);
-    $this->m->engagement($ptba, '1000000', ['inscrit_pip' => true]);
-    $this->m->engagement($ptba, '2000000', ['inscrit_pip' => false]);
+    engager($this->m, $ptba, '1000000', ['inscrit_pip' => true]);
+    engager($this->m, $ptba, '2000000', ['inscrit_pip' => false]);
     engagerHors($this->m, $hors, '300000', ['inscrit_pip' => true]);
     engagerHors($this->m, $hors, '400000', ['inscrit_pip' => false]);
     $engage = fn (string $r, string $p) => app(SituationService::class)->totaux(app(SituationService::class)->lignes(['rattachement' => $r, 'pip' => $p]))['engage'];
@@ -74,10 +88,13 @@ it('filtre séparément le rattachement au PTBA et l\'inscription au PIP (4 comb
 
 it('garantit que chaque total égale la somme de son détail, quelle que soit la dimension', function () {
     $ptba = $this->m->ptba();
-    $e = $this->m->engagement($ptba, '9000000');
-    app(EngagementService::class)->annuler($this->m->engagement($ptba, '1234567.89', ['source_id' => $this->m->sources['BM']->id]), $this->m->u['compta'], 'Saisie à tort');
-    $this->m->engagement($ptba, '1234567.89', ['source_id' => $this->m->sources['BM']->id]);
-    $this->m->paiement($this->m->mandat($e, '7000000'), '5000000.50');
+    $e = engager($this->m, $ptba, '9000000');
+    $aTort = engager($this->m, $ptba, '1234567.89', ['source_id' => $this->m->sources['BM']->id]);
+    // Annulée à sa propre date : l'engagé de la source revient à zéro.
+    app(DepenseService::class)->corriger(M\Evenement::where('operation_id', $aTort->id)->where('type_phase', 'engagement')->firstOrFail(), 'annulation',
+        ['date_evenement' => $this->m->jour('05-01'), 'motif' => 'Saisie à tort'], $this->m->u['compta']);
+    engager($this->m, $ptba, '1234567.89', ['source_id' => $this->m->sources['BM']->id]);
+    $this->m->payer($e, '5000000.50');
     engagerHors($this->m, ligneHors($this->m), '750000.25');
 
     $service = app(SituationService::class);
@@ -232,8 +249,8 @@ it('annule tout l\'import si le PTBA a changé depuis la prévisualisation', fun
     // Le fichier ne reprend pas A1 : elle serait retirée, ce qui est possible tant que rien n'y est engagé.
     $import = $service->televerser($ptba, ecrireClasseur(rangsValides()), $u);
     expect($import->statut)->toBe('pret', json_encode($import->rapport['erreurs_globales'], JSON_UNESCAPED_UNICODE));
-    // Entre-temps, une dépense est engagée sur A1.
-    $this->m->engagement($ptba, '1000000');
+    // Entre-temps, une dépense est lancée sur A1.
+    $this->m->depense($ptba, '1000000');
     $avant = compteurs();
     refuse(fn () => $service->importer($import, $u), 'a changé');
     expect(compteurs())->toBe($avant)->and(implode(' ', $import->fresh()->rapport['erreurs_globales']))->toContain('Activité A1 absente du fichier');
@@ -246,7 +263,7 @@ it('exporte un PTBA en Excel puis le réimporte à l\'identique dans un PTBA vid
     $structure->ajouterElement($ptba->versionCourante(), TypeElement::Composante, $this->m->noeud($ptba, 'C1')->ptba_element_id,
         ['code' => 'C1.1', 'libelle' => 'Sous-composante', 'budget' => '20000000'], $u);
     app(TdrService::class)->creer($ptba, $this->m->noeud($ptba, 'A1')->ptba_element_id, ['titre' => 'Mission', 'montant' => '7000000'], $u);
-    $this->m->engagement($ptba, '3000000');
+    engager($this->m, $ptba, '3000000');
 
     $chemin = app(ModelePtbaExcel::class)->exporter($ptba->fresh()->load('exercice'));
     $f = feuilles($chemin);
@@ -270,7 +287,7 @@ it('exporte un PTBA en Excel puis le réimporte à l\'identique dans un PTBA vid
         'tdr' => M\Tdr::where('ptba_id', $p->id)->pluck('montant')->all(),
     ];
     expect($resume($cible))->toBe($resume($ptba))
-        ->and(M\Engagement::where('ptba_id', $cible->id)->count())->toBe(0);
+        ->and(M\Operation::where('ptba_id', $cible->id)->count())->toBe(0);
 });
 
 it('propose un modèle réimportable tel quel et télécharge l\'export depuis l\'application', function () {

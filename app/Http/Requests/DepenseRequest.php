@@ -3,9 +3,9 @@
 namespace App\Http\Requests;
 
 use App\Support\Regles;
-use Illuminate\Foundation\Http\FormRequest;
 
-class EngagementRequest extends FormRequest
+/** Lancement d'une dépense : imputation, objet, bénéficiaire, et première saisie (champs de EvenementRequest). */
+class DepenseRequest extends EvenementRequest
 {
     public function authorize(): bool
     {
@@ -22,11 +22,9 @@ class EngagementRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
+        return EvenementRequest::reglesSaisie() + [
             'ligne_budgetaire_id' => ['required', Regles::existe('lignes_budgetaires')],
             'source_id' => ['required', Regles::existe('sources_financement')],
-            'montant' => ['required', 'string', 'max:30'],
-            'date_engagement' => ['required', 'date'],
             'objet' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:3000'],
             'fournisseur_id' => ['nullable', Regles::existe('fournisseurs')],
@@ -37,12 +35,11 @@ class EngagementRequest extends FormRequest
             'inscrit_pip' => ['nullable', 'boolean'],
             'rubrique_pip_id' => ['nullable', Regles::existe('rubriques_pip')],
             'tdr_id' => ['nullable', Regles::existe('tdrs')],
-            'jeton' => ['nullable', 'string', 'max:64'],
         ];
     }
 
     public function attributes(): array
     {
-        return ['ligne_budgetaire_id' => 'ligne budgétaire et source', 'source_id' => 'source de financement', 'date_engagement' => 'date d\'engagement'];
+        return ['ligne_budgetaire_id' => 'ligne budgétaire et source', 'source_id' => 'source de financement'];
     }
 }

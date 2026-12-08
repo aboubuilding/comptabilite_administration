@@ -10,7 +10,7 @@
         <x-slot:actions><x-bouton-modale cible="definir-budget" icone="pencil-square">Définir le budget et les contributions</x-bouton-modale></x-slot:actions>
     @endif
     <table class="table table-sm align-middle" data-testid="financements-ptba">
-        <thead><tr><th>Source</th><th class="montant">Contribution annoncée</th><th class="montant">Part</th><th class="montant">Réparti sur les activités</th><th class="montant">Engagé</th><th class="montant">Mandaté</th><th class="montant">Décaissé</th><th class="montant">Disponible</th></tr></thead>
+        <thead><tr><th>Source</th><th class="montant">Contribution annoncée</th><th class="montant">Part</th><th class="montant">Réparti sur les activités</th><th class="montant">Engagé</th><th class="montant">Ordonnancé</th><th class="montant">Décaissé</th><th class="montant">Disponible</th></tr></thead>
         <tbody>
         @forelse ($affichees as $s)
             @php $a = $annonces->firstWhere('source_id', $s->id)?->montant; $reparti = Argent::somme($credits->where('source_id', $s->id)->pluck('montant')); $x = $parSource[$s->id] ?? null; @endphp

@@ -40,15 +40,16 @@ $permissions = [
     'Exécution' => [
         'circuits.consulter' => 'Consulter les circuits de la dépense',
         'circuits.gerer' => 'Paramétrer et publier les circuits de la dépense',
-        'engagements.consulter' => 'Consulter les engagements',
-        'engagements.saisir' => 'Saisir les engagements et dégagements',
-        'engagements.annuler' => 'Annuler un engagement ou un dégagement',
-        'mandatements.consulter' => 'Consulter les mandats',
-        'mandatements.saisir' => 'Saisir les mandats',
-        'mandatements.annuler' => 'Annuler un mandat',
+        'engagements.consulter' => 'Consulter les dépenses',
+        'engagements.saisir' => 'Lancer une dépense, saisir les phases d\'engagement et de contrôle',
+        'engagements.annuler' => 'Rectifier ou annuler une saisie d\'engagement ou de contrôle',
+        'mandatements.consulter' => 'Consulter les ordonnancements',
+        'mandatements.saisir' => 'Saisir les ordonnancements',
+        'mandatements.annuler' => 'Rectifier ou annuler un ordonnancement',
         'decaissements.consulter' => 'Consulter les décaissements',
-        'decaissements.saisir' => 'Saisir les paiements',
-        'decaissements.annuler' => 'Annuler un paiement',
+        'decaissements.saisir' => 'Saisir les décaissements',
+        'decaissements.annuler' => 'Rectifier ou annuler un décaissement',
+        'depenses.valider' => 'Valider ou rejeter les saisies des phases soumises à validation',
     ],
     'Hors PTBA' => [
         'hors_ptba.consulter' => 'Consulter les lignes hors PTBA et la nomenclature PIP',
@@ -78,7 +79,7 @@ return [
         'comptable' => ['Comptable', array_merge($consultation, [
             'projets.gerer', 'ptba.saisir', 'ptba.cloturer', 'suivi.saisir', 'tdr.gerer', 'financements.gerer', 'mobilisations.saisir', 'mobilisations.annuler',
             'fournisseurs.gerer', 'fournisseurs.coordonnees_bancaires', 'marches.gerer', 'engagements.saisir', 'engagements.annuler',
-            'mandatements.saisir', 'mandatements.annuler', 'decaissements.saisir', 'decaissements.annuler', 'hors_ptba.gerer', 'imports.gerer',
+            'mandatements.saisir', 'mandatements.annuler', 'decaissements.saisir', 'decaissements.annuler', 'depenses.valider', 'hors_ptba.gerer', 'imports.gerer',
         ])],
     ],
 ];

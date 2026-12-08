@@ -13,7 +13,7 @@ use App\Models\IndicateurCible;
 use App\Models\LigneBudgetaire;
 use App\Models\LigneCout;
 use App\Models\Marche;
-use App\Models\PositionCredit;
+use App\Models\Operation;
 use App\Models\Programmation;
 use App\Models\ProgrammationFinanciere;
 use App\Models\Ptba;
@@ -21,7 +21,6 @@ use App\Models\PtbaVersion;
 use App\Models\SourceFinancement;
 use App\Models\Tdr;
 use App\Models\User;
-use App\Repositories\Interfaces\CreditRepositoryInterface;
 use App\Services\Ptba\StructurePtbaService;
 use App\Services\TdrService;
 use App\Support\Argent;
@@ -592,10 +591,8 @@ class ImportPtbaService
         $retraits = $etat['noeuds']->reject(fn ($n, $code) => isset($declares[$code]));
         foreach ($retraits as $code => $n) {
             if ($n->element->type === TypeElement::Activite->value) {
-                $positions = isset($etat['budgets'][$code]) ? PositionCredit::where('ligne_budgetaire_id', $etat['budgets'][$code]['ligne_id'])->pluck('id')->all() : [];
-                $engage = $positions ? app(CreditRepositoryInterface::class)->engageActif($positions) : '0';
-                if (Argent::positif($engage)) {
-                    $erreurs[] = "Activité $code absente du fichier : ".Argent::format($engage).' y sont engagés, elle ne peut pas être retirée. Gardez-la dans le fichier.';
+                if (Operation::where('activite_element_id', $n->ptba_element_id)->exists()) {
+                    $erreurs[] = "Activité $code absente du fichier : des dépenses y sont rattachées, elle ne peut pas être retirée. Gardez-la dans le fichier.";
                 } elseif (Tdr::where('activite_element_id', $n->ptba_element_id)->where('statut', 'actif')->exists()
                     || Marche::where('activite_element_id', $n->ptba_element_id)->whereNotIn('statut', ['annule', 'resilie'])->exists()) {
                     $erreurs[] = "Activité $code absente du fichier : des TDR ou des marchés s'y appuient, elle ne peut pas être retirée. Gardez-la dans le fichier.";

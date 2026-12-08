@@ -71,7 +71,7 @@ le budget d'une composante avant de budgétiser ses activités ou de leur ajoute
 Tout dépassement est **refusé** avec un message qui nomme le niveau et la source. Pour augmenter, on part du haut :
 contribution du PTBA, puis part de la composante, puis budget de l'activité ; pour baisser, on part du bas.
 L'onglet **Financements par source** montre le budget par source à chaque niveau ; un clic sur un code ouvre la
-fiche, avec l'engagé, le mandaté et le décaissé par source. Les autres incohérences (contributions inférieures
+fiche, avec l'engagé, l'ordonnancé et le décaissé par source. Les autres incohérences (contributions inférieures
 au budget total, activité sans responsable, etc.) sont listées comme **points à vérifier** et ne bloquent pas.
 
 ### 3.4 bis Programmation financière
@@ -119,7 +119,7 @@ mensuelle. Plusieurs par activité. La fiche et l'arbre affichent le réalisé e
     Colonnes « Prog. janv. » à « Prog. déc. » sur une activité : sa programmation financière.
 
   Téléversez : le contrôle est immédiat, ligne Excel par ligne Excel. Si tout est correct, « Importer dans le
-  PTBA » écrit tout ; à la moindre erreur, rien n'est écrit. Le suivi (TDR, engagements, paiements,
+  PTBA » écrit tout ; à la moindre erreur, rien n'est écrit. Le suivi (TDR, dépenses,
   réalisations des résultats) se fait ensuite sur les activités et lignes créées.
 - **Réimport** : le fichier décrit **tout** le PTBA. Chaque élément est reconnu par son code ; la
   prévisualisation dit, ligne par ligne, s'il est « Nouvelle », « Mise à jour » (ancienne et nouvelle valeur) ou
@@ -138,33 +138,48 @@ Un **TDR** est une fiche (intitulé, montant, période, responsable, contexte, o
 méthodologie), avec fichiers joints et PDF. Il s'utilise dès son enregistrement.
 
 La liste des TDR, l'arbre du PTBA et la fiche d'activité montrent pour chacun trois barres : **engagé,
-mandaté, décaissé**. Le montant du TDR plafonne les engagements qui s'y rattachent. Un TDR avec des engagements
-actifs ne s'annule pas.
+ordonnancé, décaissé**. Le montant du TDR plafonne les **décaissements** des dépenses qui s'y rattachent (les phases
+précédentes peuvent le dépasser, sans effet sur les crédits). Un TDR avec des dépenses en cours ne s'annule pas.
 
 **Marchés** : créez-les depuis l'activité ou le menu, franchissez les étapes (lancement, évaluation,
-attribution, exécution) dans l'ordre. Les engagements ne sont possibles qu'après attribution, au profit du
-titulaire, dans la limite du marché et de ses avenants. Le cumul des factures est plafonné.
+attribution, exécution) dans l'ordre. Les dépenses ne sont possibles qu'après attribution, au profit du
+titulaire ; leurs décaissements restent dans la limite du marché et de ses avenants. Le cumul des factures est plafonné.
 
-Rattacher un engagement à un TDR ou à un marché est facultatif ; jamais les deux à la fois.
+Rattacher une dépense à un TDR ou à un marché est facultatif ; jamais les deux à la fois.
 
 ## 5. La dépense
+Menu **Exécution → Dépenses**. Une dépense suit les phases du circuit actif au moment de son lancement (par défaut :
+Ordonnancement → Engagement → Décaissement) ; elle garde ce circuit même s'il change ensuite.
 
-| Étape | Saisie | Contrôle bloquant |
-|---|---|---|
-| Engagement | ligne et source, montant, objet, bénéficiaire | crédits disponibles ; plafond du TDR ou du marché |
-| Mandat (depuis l'engagement) | montant, service fait (date et constat) | cumul ≤ engagement net |
-| Paiement (depuis le mandat) | montant, mode, compte, référence de transaction | cumul ≤ mandat ; référence unique par compte |
+1. **Nouvelle dépense** : ligne et source, objet, bénéficiaire, TDR ou marché éventuel, puis la première saisie
+   (montant, date, pièces). La fiche de la dépense s'ouvre.
+2. Sur la fiche, le tableau **Phases du circuit** montre pour chaque phase le validé, l'en-attente et le reste
+   saisissable ; le bouton **Saisir** ouvre la saisie de la phase. Plusieurs saisies par phase sont possibles
+   (paiements partiels, par exemple).
 
-- Les pièces justificatives se joignent sur la fiche ; elles sont conseillées, pas obligatoires.
-- **Dégagement** : libère le reliquat non mandaté d'un engagement.
-- Les **mobilisations** (fonds reçus) informent les rapports ; elles ne bloquent aucun paiement.
+| Contrôle bloquant | Quand |
+|---|---|
+| Une phase ne dépasse jamais le montant validé de la phase précédente de la même dépense | à chaque saisie |
+| Crédits disponibles (crédits − décaissé, décaissements en attente compris) | première saisie et décaissement |
+| Plafond du TDR, du marché et de ses avenants | décaissement |
+| Date : pas dans le futur, dans l'exercice, pas avant la phase précédente | à chaque saisie |
+| Référence de transaction unique par compte (sauf espèces) | décaissement |
+| Pièces exigées par la phase dans le circuit | à chaque saisie |
+
+- **Seul le décaissement consomme les crédits.** Les autres phases ne réservent rien.
+- **Validation** : si la phase l'exige dans le circuit, la saisie reste « En attente de validation » et ne compte
+  qu'une fois validée par un autre utilisateur que son auteur (permission « Valider les saisies »). En attente, son
+  auteur peut la modifier ou la retirer ; le valideur peut la valider ou la rejeter avec un motif. Un décaissement
+  en attente réserve déjà son montant sur les crédits. Le bouton **À valider** de la liste regroupe ces saisies.
+- **Pièces** : obligatoires seulement pour les natures exigées par la phase ; sinon facultatives. Elles se joignent
+  à la saisie ou ensuite, sur la fiche (une pièce exigée ne se retire pas si c'est la dernière).
+- Les **mobilisations** (fonds reçus) informent les rapports ; elles ne bloquent aucun décaissement.
 
 ### Circuits de la dépense (menu Exécution → Circuits de la dépense)
 Un circuit fixe les phases successives d'une dépense, jusqu'au décaissement. Chaque organisation en reçoit trois :
 « Circuit par défaut » (dépenses du PTBA : Ordonnancement → Engagement → Décaissement, actif), « Circuit des
 dépenses hors PIP » (même ordre, actif) et « Circuit historique » (Engagement → Mandatement → Décaissement, inactif,
-réservé aux dépenses déjà saisies). **À ce jour, les saisies suivent encore la chaîne du tableau ci-dessus : les
-dépenses passeront par les circuits avec les événements d'exécution (lot 6).**
+réservé aux dépenses d'un ancien circuit).
 - Tous les profils consultent ; seul l'administrateur paramètre (chaque action est journalisée).
 - Une **version publiée ne se modifie plus**. Pour changer un circuit : « Nouvelle version » (brouillon copié de la
   version publiée), modifier ses phases (ajouter, modifier, monter, descendre, retirer), puis « Publier ». La
@@ -173,20 +188,21 @@ dépenses passeront par les circuits avec les événements d'exécution (lot 6).
 - Phases : « Engagement » et « Ordonnancement » au plus une fois, « Décaissement » exactement une fois et en
   dernier ; les phases « Autre » (visa, contrôle…) se répètent.
 - Par phase : **validation nécessaire** (décochée par défaut ; cochée, la saisie attendra la validation d'un autre
-  utilisateur que son auteur) et **pièces exigées** (natures de pièce attendues ; le blocage d'une saisie sans ses
-  pièces viendra au lot 6).
+  utilisateur que son auteur) et **pièces exigées** (natures de pièce sans lesquelles la saisie est refusée).
 - Un seul circuit actif par portée (PTBA, hors PIP) : « Rendre actif » désactive l'ancien.
 
 ### Corriger ou annuler
-- **Modifier** : les plafonds sont revérifiés ; l'ancienne valeur reste dans le journal d'audit. Un montant ne
-  descend pas sous ce qui s'appuie sur lui (mandaté, payé).
-- **Annuler la saisie** : motif obligatoire. La saisie reste visible et ne compte plus. Ordre imposé : paiement,
-  puis mandat, puis engagement.
-- Rien n'est jamais effacé.
+Une saisie validée ne se modifie plus et ne s'efface jamais : elle se corrige par une nouvelle saisie datée et motivée.
+- **Rectifier** : indiquez le nouveau montant ; l'écart est enregistré à la date de la rectification.
+- **Annuler** : le montant net de la saisie est retiré à la date de l'annulation ; la saisie reste visible.
+- Motif obligatoire (5 caractères au moins) ; la date ne précède pas celle de la saisie corrigée. Si la phase exige
+  une validation, la correction l'attend aussi.
+- Une correction ne fait jamais dépasser la phase suivante : annulez d'abord le décaissement, puis l'engagement.
+- **Modifier les informations** (objet, bénéficiaire, description) ne touche pas aux montants.
 
 ## 6. Dépenses hors PTBA
 1. **Lignes et crédits hors PTBA** : les crédits s'appliquent dès l'enregistrement.
-2. **Dépenses hors PTBA** : même chaîne et mêmes contrôles.
+2. **Dépenses hors PTBA** : circuit actif de la portée « hors PIP », mêmes contrôles.
 
 Elles n'entrent jamais dans les taux des PTBA. L'inscription au **PIP** reste une information distincte, qui
 sert de filtre.
@@ -205,8 +221,8 @@ taux global = moyenne pondérée par le coût des activités. Les activités san
 
 | Indicateur | Définition |
 |---|---|
-| Disponible | crédits − engagements non annulés (nets des dégagements) |
-| Taux d'engagement, de mandatement, de décaissement | montant cumulé / crédits |
+| Disponible | crédits − décaissé (validé, et en attente de validation) |
+| Taux d'engagement, d'ordonnancement, de décaissement | montant validé cumulé de la phase / crédits |
 | « — » | dénominateur nul |
 
 ## 9. Audit (administrateur et directeur)

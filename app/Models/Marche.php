@@ -60,12 +60,12 @@ class Marche extends Modele
         return $this->hasMany(Facture::class)->orderBy('date_facture');
     }
 
-    public function engagements()
+    public function operations()
     {
-        return $this->hasMany(Engagement::class);
+        return $this->hasMany(Operation::class)->orderBy('id');
     }
 
-    /** Montant du marché augmenté des avenants : plafond des engagements liés. */
+    /** Montant du marché augmenté des avenants : plafond des décaissements liés. */
     public function plafond(): string
     {
         return Argent::plus($this->montant, Argent::somme($this->avenants()->pluck('montant')));

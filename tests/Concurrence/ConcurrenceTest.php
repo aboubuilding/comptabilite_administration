@@ -1,9 +1,9 @@
 <?php
 
-use App\Models\Decaissement;
-use App\Models\Engagement;
+use App\Models\Evenement;
+use App\Models\Operation;
 use App\Models\Tdr;
-use App\Services\Execution\EngagementService;
+use App\Services\Execution\DepenseService;
 use App\Support\Argent;
 use App\Support\Tenancy\Tenant;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
@@ -41,38 +41,53 @@ function uneSeule(array $sorties, string $refus): void
         ->and(collect($sorties)->filter(fn ($s) => str_starts_with($s, 'REFUS') && str_contains($s, $refus)))->toHaveCount(1, implode(' / ', $sorties));
 }
 
-function demandeEngagement(Monde $m, $ptba, string $montant): array
+/** Dépense ordonnancée et engagée du même montant, prête à être décaissée. */
+function engagee(Monde $m, $ptba, string $montant): Operation
 {
-    return ['ligne_budgetaire_id' => $m->ligne($ptba)->id, 'source_id' => $m->sources['ETAT']->id, 'montant' => $montant,
-        'date_engagement' => $m->jour('02-01'), 'objet' => 'Achat simultané', 'fournisseur_id' => $m->fournisseur->id];
+    $op = $m->depense($ptba, $montant);
+    $m->saisir($op, 'engagement', $montant);
+
+    return $op;
 }
 
-it('n\'accepte qu\'une des deux saisies simultanées qui dépassent ensemble le disponible', function () {
+/** Décaissé validé et net de toutes les dépenses (corrections comprises). */
+function decaisse(): string
+{
+    return Argent::somme(Evenement::where('type_phase', 'decaissement')->where('statut', 'valide')->pluck('montant'));
+}
+
+it('n\'accepte qu\'un des deux décaissements simultanés qui dépassent ensemble le disponible', function () {
     foreach (range(1, 3) as $essai) {
-        // Disponible : 25 M sur L1/État. Deux demandes de 15 M.
-        $demande = demandeEngagement($this->m, $this->ptba, '15000000');
-        uneSeule(ensemble($this->m, [['engager', 0, $demande], ['engager', 0, $demande]]), 'Crédits insuffisants');
-        expect(Engagement::where('statut', 'valide')->count())->toBe(1);
-        app(EngagementService::class)->annuler(Engagement::where('statut', 'valide')->first(), $this->m->u['compta'], 'Remise à zéro');
+        // Disponible : 25 M sur L1/État. Deux dépenses engagées de 15 M, décaissées en même temps.
+        $a = engagee($this->m, $this->ptba, '15000000');
+        $b = engagee($this->m, $this->ptba, '15000000');
+        uneSeule(ensemble($this->m, [['payer', $a->id, $this->m->saisiePaiement('15000000')], ['payer', $b->id, $this->m->saisiePaiement('15000000')]]), 'Crédits insuffisants');
+        expect(decaisse())->toBe('15000000.00');
+        $paye = Evenement::where('type_phase', 'decaissement')->where('nature', 'realisation')->where('statut', 'valide')
+            ->whereDoesntHave('corrections')->firstOrFail();
+        app(DepenseService::class)->corriger($paye, 'annulation', ['date_evenement' => $this->m->jour('04-02'), 'motif' => 'Remise à zéro'], $this->m->u['compta']);
+        expect(decaisse())->toBe('0.00');
     }
 });
 
-it('empêche deux corrections simultanées de dépasser le disponible', function () {
-    $a = $this->m->engagement($this->ptba, '10000000');
-    $b = $this->m->engagement($this->ptba, '10000000');
-    // Il reste 5 M : les deux corrections demandent chacune 5 M de plus.
-    $plus = fn ($e) => ['corriger', $e->id, $this->m->saisieEngagement($e, ['montant' => '15000000'])];
-    uneSeule(ensemble($this->m, [$plus($a), $plus($b)]), 'Crédits insuffisants');
-    expect(Argent::somme(Engagement::pluck('montant')))->toBe('25000000.00');
+it('empêche deux rectifications simultanées de dépasser le disponible', function () {
+    $a = engagee($this->m, $this->ptba, '15000000');
+    $b = engagee($this->m, $this->ptba, '15000000');
+    $pa = $this->m->payer($a, '10000000');
+    $pb = $this->m->payer($b, '10000000');
+    // Il reste 5 M : les deux rectifications portent chacune leur décaissement à 15 M.
+    $plus = fn ($e) => ['corriger', $e->id, ['montant' => '15000000', 'date_evenement' => $this->m->jour('04-02'), 'motif' => 'Complément de paiement']];
+    uneSeule(ensemble($this->m, [$plus($pa), $plus($pb)]), 'Crédits insuffisants');
+    expect(decaisse())->toBe('25000000.00');
 });
 
-it('empêche le double paiement simultané d\'un même reliquat', function () {
-    $mandat = $this->m->mandat($this->m->engagement($this->ptba, '10000000'), '10000000');
+it('empêche le double décaissement simultané d\'un même engagement', function () {
+    $op = engagee($this->m, $this->ptba, '10000000');
     uneSeule(ensemble($this->m, [
-        ['payer', $mandat->id, $this->m->saisiePaiement('10000000', 'VIR-A')],
-        ['payer', $mandat->id, $this->m->saisiePaiement('10000000', 'VIR-B')],
-    ]), 'reste à payer');
-    expect(Decaissement::where('mandatement_id', $mandat->id)->count())->toBe(1);
+        ['payer', $op->id, $this->m->saisiePaiement('10000000', 'VIR-A')],
+        ['payer', $op->id, $this->m->saisiePaiement('10000000', 'VIR-B')],
+    ]), 'dépasseraient');
+    expect(Evenement::where('operation_id', $op->id)->where('type_phase', 'decaissement')->count())->toBe(1);
 });
 
 it('empêche deux TDR simultanés de dépasser ensemble le budget de la composante', function () {

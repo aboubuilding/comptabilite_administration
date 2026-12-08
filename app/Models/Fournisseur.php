@@ -21,8 +21,8 @@ class Fournisseur extends Modele
         return $this->hasMany(Marche::class);
     }
 
-    public function engagements()
+    public function operations()
     {
-        return $this->hasMany(Engagement::class);
+        return $this->hasMany(Operation::class)->orderBy('id');
     }
 }

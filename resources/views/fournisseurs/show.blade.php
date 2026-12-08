@@ -33,21 +33,13 @@
             <x-champ nom="ptba_id" libelle="PTBA" :options="$ptbas" :valeur="request('ptba_id')" vide="Tous" col="col-md-3" />
         </x-filtres>
         <div class="row g-2 mb-3">
-            <x-kpi libelle="Engagé (net)" :valeur="\App\Support\Argent::format($engage)" col="col-md-4" />
-            <x-kpi libelle="Payé (confirmé)" :valeur="\App\Support\Argent::format($paye)" col="col-md-4" />
-            <x-kpi libelle="Restant à payer" :valeur="\App\Support\Argent::format($reste)" col="col-md-4" />
+            <x-kpi libelle="Engagé" :valeur="\App\Support\Argent::format($engage)" col="col-md-4" />
+            <x-kpi libelle="Décaissé" :valeur="\App\Support\Argent::format($paye)" col="col-md-4" />
+            <x-kpi libelle="Engagé non décaissé" :valeur="\App\Support\Argent::format($reste)" col="col-md-4" />
         </div>
-        <x-carte titre="Engagements" :corps="false"><table class="table table-sm"><thead><tr><th>Référence</th><th>Date</th><th>Rattachement</th><th>Objet</th><th class="montant">Montant</th><th>Statut</th></tr></thead><tbody>
-            @forelse ($engagements as $e)<tr><td><a href="{{ route('engagements.show', $e) }}">{{ $e->reference }}</a></td><td>@date($e->date_engagement)</td><td>{{ $e->ptba?->code ?? 'Hors PTBA' }}</td><td>{{ $e->objet }}</td><td class="montant">@montant($e->montant)</td><td><x-statut :statut="$e->statut" /></td></tr>@empty<tr><td colspan="6" class="text-muted">Aucun engagement.</td></tr>@endforelse
+        <x-carte titre="Dépenses" :corps="false"><table class="table table-sm"><thead><tr><th>Référence</th><th>Rattachement</th><th>Objet</th><th class="montant">Engagé</th><th class="montant">Ordonnancé</th><th class="montant">Décaissé</th></tr></thead><tbody>
+            @forelse ($depenses as $e)<tr><td><a href="{{ route('depenses.show', $e) }}">{{ $e->reference }}</a></td><td>{{ $e->ptba?->code ?? 'Hors PTBA' }}</td><td>{{ $e->objet }}</td><td class="montant">@nombre($montants[$e->id]['engage'])</td><td class="montant">@nombre($montants[$e->id]['mandate'])</td><td class="montant">@nombre($montants[$e->id]['paye'])</td></tr>@empty<tr><td colspan="6" class="text-muted">Aucune dépense.</td></tr>@endforelse
         </tbody></table></x-carte>
-        <div class="row">
-            <div class="col-lg-6"><x-carte titre="Mandats" :corps="false"><table class="table table-sm"><tbody>
-                @forelse ($mandats as $m)<tr><td><a href="{{ route('mandatements.show', $m) }}">{{ $m->reference }}</a></td><td class="montant">@montant($m->montant)</td><td><x-statut :statut="$m->statut" /></td></tr>@empty<tr><td class="text-muted">Aucun mandat.</td></tr>@endforelse
-            </tbody></table></x-carte></div>
-            <div class="col-lg-6"><x-carte titre="Paiements" :corps="false"><table class="table table-sm"><tbody>
-                @forelse ($paiements as $p)<tr><td><a href="{{ route('decaissements.show', $p) }}">{{ $p->reference }}</a></td><td>@date($p->date_paiement)</td><td class="montant">@montant($p->montant)</td><td><x-statut :statut="$p->statut" /></td></tr>@empty<tr><td class="text-muted">Aucun paiement.</td></tr>@endforelse
-            </tbody></table></x-carte></div>
-        </div>
     @endif
     @if ($marches->isNotEmpty() || $factures->isNotEmpty())
         <div class="row">

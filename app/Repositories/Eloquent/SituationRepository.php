@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\DB;
 /** Requêtes d'agrégation : le filtre d'organisation est appliqué explicitement sur chaque table de tête. */
 class SituationRepository implements SituationRepositoryInterface
 {
-    private const VALIDES = ['valide', 'confirme'];
+    /** Mesure → type de phase du circuit. */
+    public const TYPES = ['engage' => 'engagement', 'mandate' => 'ordonnancement', 'paye' => 'decaissement'];
 
     public function lignes(array $filtres = []): Collection
     {
@@ -37,14 +38,11 @@ class SituationRepository implements SituationRepositoryInterface
             $positions[$cle]['credit'] = Argent::plus($positions[$cle]['credit'], (string) $c->montant);
         }
 
-        foreach (['engage', 'degage', 'mandate', 'paye'] as $mesure) {
-            foreach ($this->operations($mesure, $filtres)->get(array_merge($meta, ['e.source_id', 'e.direction_id as engagement_direction', DB::raw('o.montant as montant')])) as $o) {
+        foreach (array_keys(self::TYPES) as $mesure) {
+            foreach ($this->operations($mesure, $filtres)->get(array_merge($meta, ['e.source_id', 'e.direction_id as operation_direction', DB::raw('o.montant as montant')])) as $o) {
                 $cle = $o->ligne_id.':'.$o->source_id;
-                $positions[$cle] ??= $this->entete($o, $o->engagement_direction) + $vide;
-                $colonne = $mesure === 'degage' ? 'engage' : $mesure;
-                $positions[$cle][$colonne] = $mesure === 'degage'
-                    ? Argent::moins($positions[$cle][$colonne], (string) $o->montant)
-                    : Argent::plus($positions[$cle][$colonne], (string) $o->montant);
+                $positions[$cle] ??= $this->entete($o, $o->operation_direction) + $vide;
+                $positions[$cle][$mesure] = Argent::plus($positions[$cle][$mesure], (string) $o->montant);
             }
         }
 
@@ -69,26 +67,17 @@ class SituationRepository implements SituationRepositoryInterface
         ];
     }
 
-    /** Opérations d'une mesure, jointes à l'engagement (alias e) et à la ligne (alias l) ; l'opération porte l'alias o. */
+    /**
+     * Événements validés d'une mesure (alias o), joints à leur dépense (alias e) et à la ligne (alias l).
+     * Une rectification ou une annulation compte à sa propre date.
+     */
     private function operations(string $mesure, array $filtres): Builder
     {
-        [$table, $statuts, $date] = match ($mesure) {
-            'engage' => ['engagements', self::VALIDES, 'o.date_engagement'],
-            'degage' => ['degagements', self::VALIDES, 'o.valide_le'],
-            'mandate' => ['mandatements', self::VALIDES, 'o.date_mandat'],
-            'paye' => ['decaissements', ['confirme'], 'o.date_paiement'],
-        };
-        $q = DB::table($table.' as o');
-        match ($mesure) {
-            'engage' => $q->join('engagements as e', 'e.id', '=', 'o.id'),
-            'degage', 'mandate' => $q->join('engagements as e', 'e.id', '=', 'o.engagement_id'),
-            'paye' => $q->join('mandatements as m', 'm.id', '=', 'o.mandatement_id')->join('engagements as e', 'e.id', '=', 'm.engagement_id'),
-        };
-        $q->join('lignes_budgetaires as l', 'l.id', '=', 'e.ligne_budgetaire_id')->leftJoin('ptbas as p', 'p.id', '=', 'l.ptba_id')
-            ->where('o.organisation_id', Tenant::exiger())->whereIn('o.statut', $statuts)
-            ->when($mesure === 'degage', fn ($q) => $q->where('e.statut', 'valide'))
-            ->when($filtres['date_du'] ?? null, fn ($q, $d) => $q->whereDate($date, '>=', $d))
-            ->when($filtres['date_au'] ?? null, fn ($q, $d) => $q->whereDate($date, '<=', $d))
+        $q = DB::table('evenements as o')->join('operations as e', 'e.id', '=', 'o.operation_id')
+            ->join('lignes_budgetaires as l', 'l.id', '=', 'e.ligne_budgetaire_id')->leftJoin('ptbas as p', 'p.id', '=', 'l.ptba_id')
+            ->where('o.organisation_id', Tenant::exiger())->where('o.statut', 'valide')->where('o.type_phase', self::TYPES[$mesure])
+            ->when($filtres['date_du'] ?? null, fn ($q, $d) => $q->whereDate('o.date_evenement', '>=', $d))
+            ->when($filtres['date_au'] ?? null, fn ($q, $d) => $q->whereDate('o.date_evenement', '<=', $d))
             // Inscription au PIP : notion indépendante du rattachement au PTBA.
             ->when(filled($filtres['pip'] ?? null), fn ($q) => $q->where('e.inscrit_pip', $filtres['pip'] === 'oui'));
 
@@ -131,8 +120,8 @@ class SituationRepository implements SituationRepositoryInterface
     {
         $resultat = [];
         foreach ($this->operations('paye', $filtres)->whereNotNull('l.ptba_element_id')
-            ->groupBy('l.ptba_element_id')->groupByRaw('MONTH(o.date_paiement)')
-            ->selectRaw('l.ptba_element_id as element, MONTH(o.date_paiement) as mois, SUM(o.montant) as total')->get() as $r) {
+            ->groupBy('l.ptba_element_id')->groupByRaw('MONTH(o.date_evenement)')
+            ->selectRaw('l.ptba_element_id as element, MONTH(o.date_evenement) as mois, SUM(o.montant) as total')->get() as $r) {
             $resultat[(int) $r->element][(int) $r->mois] = Argent::str((string) $r->total);
         }
 
@@ -143,19 +132,14 @@ class SituationRepository implements SituationRepositoryInterface
     {
         $series = [];
         $retenus = ! empty($filtres['element_id']) ? $this->sousArbre((int) $filtres['element_id']) : null;
-        foreach (['engage' => 'o.date_engagement', 'mandate' => 'o.date_mandat', 'paye' => 'o.date_paiement'] as $mesure => $date) {
+        foreach (array_keys(self::TYPES) as $mesure) {
             $series[$mesure] = array_fill(1, 12, '0.00');
             $lignes = $this->operations($mesure, $filtres)
                 ->when($retenus !== null, fn ($q) => $q->whereIn('l.ptba_element_id', $retenus ?: [0]))
-                ->groupByRaw("MONTH($date)")->selectRaw("MONTH($date) as mois, SUM(o.montant) as total")->get();
+                ->groupByRaw('MONTH(o.date_evenement)')->selectRaw('MONTH(o.date_evenement) as mois, SUM(o.montant) as total')->get();
             foreach ($lignes as $l) {
                 $series[$mesure][(int) $l->mois] = Argent::str((string) $l->total);
             }
-        }
-        // Les dégagements validés réduisent l'engagé du mois de leur validation.
-        foreach ($this->operations('degage', $filtres)->when($retenus !== null, fn ($q) => $q->whereIn('l.ptba_element_id', $retenus ?: [0]))
-            ->groupByRaw('MONTH(o.valide_le)')->selectRaw('MONTH(o.valide_le) as mois, SUM(o.montant) as total')->get() as $d) {
-            $series['engage'][(int) $d->mois] = Argent::moins($series['engage'][(int) $d->mois], (string) $d->total);
         }
 
         return $series;

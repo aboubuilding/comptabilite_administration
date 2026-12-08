@@ -63,18 +63,16 @@ class MarcheController extends Controller
 
     public function show(Request $request, M\Marche $marche)
     {
-        $marche->load(['fournisseur', 'exercice', 'ligne', 'avenants', 'etapes', 'livrables', 'factures.mandatements']);
-        $engagements = $request->user()->peut('engagements.consulter') ? $marche->engagements()->with('mandatements.decaissements')->get() : collect();
-        $engage = $this->credits->engageActifMarche($marche->id);
-        $paiements = $engagements->flatMap->mandatements->flatMap->decaissements;
+        $marche->load(['fournisseur', 'exercice', 'ligne', 'avenants', 'etapes', 'livrables']);
+        $depenses = $request->user()->peut('engagements.consulter') ? $marche->operations()->get() : collect();
+        $decaisse = $this->credits->consommeSur('marche_id', $marche->id);
 
         return view('marches.show', [
             'suivi' => $this->credits->avancement('marche_id', [$marche->id])[$marche->id],
             'rattachement' => $marche->activite_element_id ? (Activites::libelles([$marche->activite_element_id])[$marche->activite_element_id] ?? null) : null,
-            'marche' => $marche, 'engagements' => $engagements, 'paiements' => $paiements,
-            'plafond' => $marche->plafond(), 'engage' => $engage, 'reste' => Argent::moins($marche->plafond(), $engage),
+            'marche' => $marche, 'depenses' => $depenses, 'montants' => $this->credits->parOperation($depenses->pluck('id')->all()),
+            'plafond' => $marche->plafond(), 'decaisse' => $decaisse, 'reste' => Argent::moins($marche->plafond(), $decaisse),
             'facture' => Argent::somme($marche->factures->where('statut', 'enregistree')->pluck('montant')),
-            'paye' => Argent::somme($paiements->filter(fn ($p) => $p->statut->value === 'confirme')->pluck('montant')),
             'gerer' => $request->user()->peut('marches.gerer') && ! in_array($marche->statut, ['solde', 'resilie', 'annule'], true) && ! Tenant::lectureSeule(),
         ]);
     }
@@ -138,7 +136,7 @@ class MarcheController extends Controller
     public function factures(Request $request)
     {
         return view('marches.factures', [
-            'factures' => M\Facture::with(['marche.fournisseur', 'mandatements'])->when($request->query('q'), fn ($q, $s) => $q->where('numero', 'like', "%$s%"))->latest('date_facture')->paginate(25)->withQueryString(),
+            'factures' => M\Facture::with(['marche.fournisseur', 'evenements'])->when($request->query('q'), fn ($q, $s) => $q->where('numero', 'like', "%$s%"))->latest('date_facture')->paginate(25)->withQueryString(),
         ]);
     }
 

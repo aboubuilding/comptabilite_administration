@@ -1,11 +1,11 @@
 <?php
 
-use App\Models\Engagement;
-use App\Models\Mandatement;
+use App\Models\CircuitPhase;
+use App\Models\Evenement;
+use App\Models\Operation;
 use App\Models\Ptba;
 use App\Models\User;
-use App\Services\Execution\DecaissementService;
-use App\Services\Execution\EngagementService;
+use App\Services\Execution\DepenseService;
 use App\Services\TdrService;
 use App\Support\References;
 use App\Support\RegleMetier;
@@ -31,9 +31,9 @@ while (microtime(true) < (float) $depart) {
 }
 try {
     match ($action) {
-        'engager' => app(EngagementService::class)->creer($donnees, $user),
-        'corriger' => app(EngagementService::class)->modifier(Engagement::findOrFail($id), $donnees, $user),
-        'payer' => app(DecaissementService::class)->creer(Mandatement::findOrFail($id), $donnees, $user),
+        'corriger' => app(DepenseService::class)->corriger(Evenement::findOrFail($id), 'rectification', $donnees, $user),
+        'payer' => app(DepenseService::class)->saisir($op = Operation::findOrFail($id),
+            CircuitPhase::where('circuit_version_id', $op->circuit_version_id)->where('type', 'decaissement')->firstOrFail(), $donnees, $user),
         'tdr' => app(TdrService::class)->creer(Ptba::findOrFail($id), $donnees['activite'], $donnees, $user),
         'reference' => print (References::suivante('TST', 2026).' '),
     };

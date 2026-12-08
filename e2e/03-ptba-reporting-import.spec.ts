@@ -165,7 +165,7 @@ test('le tableau de bord affiche ses graphiques et chaque indicateur ouvre son d
 test('les états s\'exportent en Excel et en PDF', async ({ browser }) => {
     const page = await profil(browser, 'directeur@demo.test');
     await page.goto('/etats/engagements?exercice_id=tous');
-    await expect(page.getByTestId('etat')).toContainText('TOTAL (hors annulés)');
+    await expect(page.getByTestId('etat')).toContainText('TOTAL (validé)');
     for (const [bouton, extension] of [['Excel', 'xlsx'], ['PDF', 'pdf']]) {
         const [fichier] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: bouton }).click()]);
         expect(fichier.suggestedFilename()).toMatch(new RegExp(`\\.${extension}$`));
@@ -183,8 +183,8 @@ test('l\'import d\'un fichier erroné n\'écrit rien et détaille les erreurs', 
     await choisirOption(page, 'PTBA destinataire', /PTBA-DPSE-2026/);
     await fenetre.getByLabel('Classeur .xlsx (5 Mo)').setInputFiles(chemin);
     await fenetre.getByRole('button', { name: 'Contrôler le fichier' }).click();
-    // Le modèle ne reprend pas les activités engagées du PTBA : elles ne peuvent pas être retirées.
-    await expect(page.locator('.alert-danger').filter({ hasText: 'absente du fichier' }).first()).toContainText('engagés');
+    // Le modèle ne reprend pas les activités du PTBA qui portent des dépenses : elles ne peuvent pas être retirées.
+    await expect(page.locator('.alert-danger').filter({ hasText: 'absente du fichier' }).first()).toContainText('dépenses y sont rattachées');
     await expect(page.getByTestId('retraits')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Importer dans le PTBA' })).toHaveCount(0);
 });

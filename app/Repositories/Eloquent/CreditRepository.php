@@ -2,20 +2,19 @@
 
 namespace App\Repositories\Eloquent;
 
-use App\Enums\StatutOperation;
 use App\Models\Credit;
-use App\Models\Decaissement;
-use App\Models\Degagement;
-use App\Models\Engagement;
+use App\Models\Evenement;
 use App\Models\LigneBudgetaire;
-use App\Models\Mandatement;
-use App\Models\Mobilisation;
+use App\Models\Operation;
 use App\Models\PositionCredit;
 use App\Repositories\Interfaces\CreditRepositoryInterface;
 use App\Support\Argent;
 
 class CreditRepository implements CreditRepositoryInterface
 {
+    /** Type de phase → mesure de suivi. */
+    public const MESURES = ['engagement' => 'engage', 'ordonnancement' => 'mandate', 'decaissement' => 'paye'];
+
     public function position(int $ligneId, int $sourceId): PositionCredit
     {
         return PositionCredit::firstOrCreate(['ligne_budgetaire_id' => $ligneId, 'source_id' => $sourceId]);
@@ -38,80 +37,90 @@ class CreditRepository implements CreditRepositoryInterface
         return Argent::str($q->sum('montant') ?: '0');
     }
 
-    public function engageActif(array $positionIds, ?int $saufEngagement = null): string
+    /** Événements qui pèsent sur un plafond : validés, ou en attente s'ils augmentent le montant. */
+    public static function reservant($requete)
     {
-        $q = Engagement::whereIn('position_credit_id', $positionIds)->whereIn('statut', StatutOperation::ACTIFS)
-            ->when($saufEngagement, fn ($q) => $q->where('id', '!=', $saufEngagement));
-
-        return $this->netDe($q);
+        return $requete->where(fn ($q) => $q->where('evenements.statut', 'valide')
+            ->orWhere(fn ($q) => $q->where('evenements.statut', 'en_attente')->where('evenements.montant', '>', 0)));
     }
 
-    public function engageActifMarche(int $marcheId, ?int $saufEngagement = null): string
+    public function consomme(array $positionIds, ?int $saufOperation = null): string
     {
-        return $this->netDe(Engagement::where('marche_id', $marcheId)->whereIn('statut', StatutOperation::ACTIFS)
-            ->when($saufEngagement, fn ($q) => $q->where('id', '!=', $saufEngagement)));
+        if (! $positionIds) {
+            return '0.00';
+        }
+        $operations = Operation::whereIn('position_credit_id', $positionIds)
+            ->when($saufOperation, fn ($q) => $q->where('id', '!=', $saufOperation))->select('id');
+
+        return $this->somme(self::reservant(Evenement::where('type_phase', 'decaissement')->whereIn('operation_id', $operations)));
     }
 
-    public function engageActifTdr(int $tdrId, ?int $saufEngagement = null): string
+    public function consommeSur(string $colonne, int $id, ?int $saufOperation = null): string
     {
-        return $this->netDe(Engagement::where('tdr_id', $tdrId)->whereIn('statut', StatutOperation::ACTIFS)
-            ->when($saufEngagement, fn ($q) => $q->where('id', '!=', $saufEngagement)));
+        $this->exigerColonne($colonne);
+        $operations = Operation::where($colonne, $id)->when($saufOperation, fn ($q) => $q->where('id', '!=', $saufOperation))->select('id');
+
+        return $this->somme(self::reservant(Evenement::where('type_phase', 'decaissement')->whereIn('operation_id', $operations)));
+    }
+
+    public function dependances(string $colonne, int $id): bool
+    {
+        $this->exigerColonne($colonne);
+
+        // Identifiants d'abord (requête simple), puis agrégat limité à une ligne : pas de EXISTS sur un GROUP BY.
+        $operations = Operation::where($colonne, $id)->pluck('id')->all();
+        if (! $operations) {
+            return false;
+        }
+
+        return Evenement::query()->whereIn('operation_id', $operations)->whereIn('statut', ['valide', 'en_attente'])
+            ->select('operation_id')->toBase()->groupBy('operation_id', 'ordre_phase')->havingRaw('SUM(montant) <> 0')
+            ->limit(1)->get()->isNotEmpty();
     }
 
     public function avancement(string $colonne, array $ids): array
     {
-        if (! in_array($colonne, ['tdr_id', 'marche_id'], true)) {
-            throw new \InvalidArgumentException('Élément d\'exécution inconnu.');
-        }
+        $this->exigerColonne($colonne);
         $resultat = array_fill_keys($ids, ['engage' => '0.00', 'mandate' => '0.00', 'paye' => '0.00']);
         if (! $ids) {
             return $resultat;
         }
-        // Chaque requête part de l'engagement : la portée d'organisation s'y applique.
-        $base = fn () => Engagement::query()->whereIn('engagements.'.$colonne, $ids);
-        $ajouter = function ($requete, string $montant, string $mesure, bool $retrancher = false) use (&$resultat, $colonne) {
-            foreach ($requete->toBase()->groupBy('engagements.'.$colonne)->selectRaw("engagements.$colonne as cle, SUM($montant) as total")->get() as $l) {
-                $total = Argent::str((string) $l->total);
-                $resultat[$l->cle][$mesure] = $retrancher ? Argent::moins($resultat[$l->cle][$mesure], $total) : Argent::plus($resultat[$l->cle][$mesure], $total);
-            }
-        };
-        $ajouter($base()->where('engagements.statut', 'valide'), 'engagements.montant', 'engage');
-        $ajouter($base()->join('degagements as d', 'd.engagement_id', '=', 'engagements.id')->where('engagements.statut', 'valide')->where('d.statut', 'valide'), 'd.montant', 'engage', true);
-        $ajouter($base()->join('mandatements as m', 'm.engagement_id', '=', 'engagements.id')->where('m.statut', 'valide'), 'm.montant', 'mandate');
-        $ajouter($base()->join('mandatements as m', 'm.engagement_id', '=', 'engagements.id')->join('decaissements as p', 'p.mandatement_id', '=', 'm.id')->where('p.statut', 'confirme'), 'p.montant', 'paye');
+        // La requête part de l'événement : la portée d'organisation s'y applique.
+        $lignes = Evenement::query()->join('operations as o', 'o.id', '=', 'evenements.operation_id')
+            ->whereIn('o.'.$colonne, $ids)->where('evenements.statut', 'valide')->whereIn('evenements.type_phase', array_keys(self::MESURES))
+            ->toBase()->groupBy('o.'.$colonne, 'evenements.type_phase')
+            ->selectRaw("o.$colonne as cle, evenements.type_phase as type, SUM(evenements.montant) as total")->get();
+        foreach ($lignes as $l) {
+            $resultat[$l->cle][self::MESURES[$l->type]] = Argent::str((string) $l->total);
+        }
 
         return $resultat;
     }
 
-    private function netDe($requeteEngagements): string
+    public function parOperation(array $ids): array
     {
-        $brut = $this->somme(clone $requeteEngagements);
-        $degage = $this->somme(Degagement::where('statut', 'valide')->whereIn('engagement_id', (clone $requeteEngagements)->select('id')));
+        $resultat = array_fill_keys($ids, ['engage' => '0.00', 'mandate' => '0.00', 'paye' => '0.00']);
+        if (! $ids) {
+            return $resultat;
+        }
+        foreach (Evenement::whereIn('operation_id', $ids)->where('statut', 'valide')->whereIn('type_phase', array_keys(self::MESURES))->toBase()
+            ->groupBy('operation_id', 'type_phase')->selectRaw('operation_id, type_phase, SUM(montant) as total')->get() as $l) {
+            $resultat[$l->operation_id][self::MESURES[$l->type_phase]] = Argent::str((string) $l->total);
+        }
 
-        return Argent::moins($brut, $degage);
+        return $resultat;
     }
 
-    public function degage(int $engagementId, array $statuts = ['valide'], ?int $sauf = null): string
+    private function exigerColonne(string $colonne): void
     {
-        return $this->somme(Degagement::where('engagement_id', $engagementId)->whereIn('statut', $statuts)
-            ->when($sauf, fn ($q) => $q->where('id', '!=', $sauf)));
-    }
-
-    public function mandate(int $engagementId, ?int $sauf = null, ?array $statuts = null): string
-    {
-        return $this->somme(Mandatement::where('engagement_id', $engagementId)->whereIn('statut', $statuts ?? StatutOperation::ACTIFS)
-            ->when($sauf, fn ($q) => $q->where('id', '!=', $sauf)));
-    }
-
-    public function paye(int $mandatId, ?int $sauf = null, ?array $statuts = null): string
-    {
-        return $this->somme(Decaissement::where('mandatement_id', $mandatId)->whereIn('statut', $statuts ?? StatutOperation::ACTIFS)
-            ->when($sauf, fn ($q) => $q->where('id', '!=', $sauf)));
+        if (! in_array($colonne, ['tdr_id', 'marche_id'], true)) {
+            throw new \InvalidArgumentException('Élément d\'exécution inconnu.');
+        }
     }
 
     /** SUM d'une colonne DECIMAL : MySQL retourne une chaîne exacte. */
     private function somme($requete): string
     {
-        return Argent::str((string) ($requete->toBase()->sum('montant') ?: '0'));
+        return Argent::str((string) ($requete->toBase()->sum('evenements.montant') ?: '0'));
     }
 }

@@ -127,18 +127,18 @@ Route::middleware('auth')->group(function () {
         });
 
         /* Exécution */
-        foreach (['engagements' => C\EngagementController::class, 'mandatements' => C\MandatementController::class, 'decaissements' => C\DecaissementController::class] as $nom => $controleur) {
-            Route::middleware("can:$nom.consulter")->group(function () use ($nom, $controleur) {
-                $param = rtrim($nom, 's');
-                Route::get($nom, [$controleur, 'index'])->name("$nom.index");
-                Route::get("$nom/creer", [$controleur, 'create'])->name("$nom.create");
-                Route::post($nom, [$controleur, 'store'])->name("$nom.store");
-                Route::get("$nom/{".$param.'}', [$controleur, 'show'])->name("$nom.show");
-                Route::get("$nom/{".$param.'}/modifier', [$controleur, 'edit'])->name("$nom.edit");
-                Route::put("$nom/{".$param.'}', [$controleur, 'update'])->name("$nom.update");
-            });
-        }
-        Route::post('engagements/{engagement}/degagements', [C\EngagementController::class, 'degager'])->name('engagements.degager')->middleware('can:engagements.consulter');
+        // Dépenses : un écran qui suit les phases du circuit ; les droits fins sont revérifiés par le service.
+        Route::middleware('can:engagements.consulter')->group(function () {
+            Route::get('depenses', [C\DepenseController::class, 'index'])->name('depenses.index');
+            Route::get('depenses/creer', [C\DepenseController::class, 'create'])->name('depenses.create');
+            Route::post('depenses', [C\DepenseController::class, 'store'])->name('depenses.store');
+            Route::get('depenses/{operation}', [C\DepenseController::class, 'show'])->name('depenses.show');
+            Route::put('depenses/{operation}', [C\DepenseController::class, 'update'])->name('depenses.update');
+            Route::post('depenses/{operation}/phases/{phase}', [C\DepenseController::class, 'saisir'])->name('depenses.saisir');
+            Route::put('saisies/{evenement}', [C\DepenseController::class, 'modifierSaisie'])->name('evenements.update');
+            Route::post('saisies/{evenement}/{action}', [C\DepenseController::class, 'decider'])->name('evenements.decider')->whereIn('action', ['valider', 'rejeter', 'retirer']);
+            Route::post('saisies/{evenement}/corriger/{nature}', [C\DepenseController::class, 'corriger'])->name('evenements.corriger')->whereIn('nature', ['rectification', 'annulation']);
+        });
         Route::middleware('can:financements.consulter')->group(function () {
             Route::get('mobilisations', [C\MobilisationController::class, 'index'])->name('mobilisations.index');
             Route::get('mobilisations/creer', [C\MobilisationController::class, 'create'])->name('mobilisations.create');
@@ -149,7 +149,7 @@ Route::middleware('auth')->group(function () {
             Route::get('financements', [C\ReportingController::class, 'financements'])->name('financements');
         });
         Route::post('operations/{type}/{id}/{action}', [C\OperationController::class, 'agir'])->name('operations.agir')
-            ->whereIn('type', ['engagement', 'degagement', 'mandatement', 'decaissement', 'mobilisation'])
+            ->whereIn('type', ['mobilisation'])
             ->whereIn('action', ['annuler']);
 
         /* Hors PTBA */
@@ -197,7 +197,7 @@ Route::middleware('auth')->group(function () {
         Route::middleware('can:audit.consulter')->group(function () {
             Route::get('audit', [C\AuditController::class, 'index'])->name('audit.index');
             Route::get('audit/parcours', [C\AuditController::class, 'parcours'])->name('audit.parcours');
-            Route::get('audit/parcours/{engagement}', [C\AuditController::class, 'dossier'])->name('audit.dossier');
+            Route::get('audit/parcours/{operation}', [C\AuditController::class, 'dossier'])->name('audit.dossier');
         });
     });
 });

@@ -6,7 +6,7 @@
             <a class="btn btn-sm btn-outline-secondary" href="{{ route('tdrs.edit', $tdr) }}"><i aria-hidden="true" class="bi bi-pencil"></i> Modifier</a>
             <x-bouton-modale cible="annuler-tdr" icone="x-octagon" classe="btn btn-sm btn-outline-danger">Annuler le TDR</x-bouton-modale>
         @endif
-        @if ($peutEngager)<a class="btn btn-sm btn-primary" href="{{ route('engagements.create', ['tdr' => $tdr->id]) }}"><i aria-hidden="true" class="bi bi-pen"></i> Engager sur ce TDR</a>@endif
+        @if ($peutEngager)<a class="btn btn-sm btn-primary" href="{{ route('depenses.create', ['tdr' => $tdr->id]) }}"><i aria-hidden="true" class="bi bi-pen"></i> Nouvelle dépense sur ce TDR</a>@endif
     </x-slot:actions>
 
     @if (! $tdr->estActif())<div class="alert alert-secondary">TDR annulé le {{ $tdr->annule_le?->format('d/m/Y H:i') }} : {{ $tdr->motif_annulation }}</div>@endif
@@ -17,8 +17,8 @@
     <div class="row g-2 mb-3">
         <x-kpi libelle="Montant du TDR" :valeur="Argent::format($tdr->montant)" />
         <x-kpi libelle="Engagé" :valeur="Argent::format($suivi['engage'])" />
-        <x-kpi libelle="Reste à engager" :valeur="Argent::format($reste)" />
-        <x-kpi libelle="Reste à décaisser" :valeur="Argent::format(Argent::moins($suivi['engage'], $suivi['paye']))" detail="Engagé − décaissé" />
+        <x-kpi libelle="Décaissé" :valeur="Argent::format($suivi['paye'])" />
+        <x-kpi libelle="Reste à décaisser" :valeur="Argent::format($reste)" detail="Montant − décaissé (en attente compris)" />
     </div>
 
     <div class="row">
@@ -44,15 +44,15 @@
         <div class="col-lg-5"><x-pieces :objet="$tdr" titre="Fichier du TDR et pièces" :categories="['tdr' => 'Fichier du TDR', 'justificatif' => 'Autre pièce']" /></div>
     </div>
 
-    <x-carte titre="Engagements rattachés" :corps="false">
-        <table class="table table-sm align-middle" data-testid="engagements-tdr">
-            <thead><tr><th>Référence</th><th>Date</th><th>Objet / bénéficiaire</th><th>Imputation</th><th class="montant">Montant</th><th>Statut</th></tr></thead>
+    <x-carte titre="Dépenses rattachées" :corps="false">
+        <table class="table table-sm align-middle" data-testid="depenses-tdr">
+            <thead><tr><th>Référence</th><th>Objet / bénéficiaire</th><th>Imputation</th><th class="montant">Engagé</th><th class="montant">Ordonnancé</th><th class="montant">Décaissé</th></tr></thead>
             <tbody>
-            @forelse ($engagements as $e)
-                <tr><td><a href="{{ route('engagements.show', $e) }}">{{ $e->reference }}</a></td><td>@date($e->date_engagement)</td><td>{{ $e->objet }}<div class="small text-muted">{{ $e->beneficiaire }}</div></td>
-                    <td class="small">{{ $e->ligne->code }} · {{ $e->source->code }}</td><td class="montant">@nombre($e->montant)</td><td><x-statut :statut="$e->statut" /></td></tr>
+            @forelse ($depenses as $e)
+                <tr><td><a href="{{ route('depenses.show', $e) }}">{{ $e->reference }}</a></td><td>{{ $e->objet }}<div class="small text-muted">{{ $e->beneficiaire }}</div></td>
+                    <td class="small">{{ $e->ligne->code }} · {{ $e->source->code }}</td><td class="montant">@nombre($montants[$e->id]['engage'])</td><td class="montant">@nombre($montants[$e->id]['mandate'])</td><td class="montant">@nombre($montants[$e->id]['paye'])</td></tr>
             @empty
-                <tr><td colspan="6" class="text-muted">Aucun engagement rattaché.</td></tr>
+                <tr><td colspan="6" class="text-muted">Aucune dépense rattachée.</td></tr>
             @endforelse
             </tbody>
         </table>

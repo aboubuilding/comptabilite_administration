@@ -5,9 +5,9 @@ use App\Enums\TypeElement;
 use App\Models as M;
 use App\Models\Avenant;
 use App\Models\ElementVersion;
-use App\Models\Engagement;
 use App\Models\Exercice;
 use App\Models\Indicateur;
+use App\Models\Operation;
 use App\Models\PtbaFinancement;
 use App\Models\Realisation;
 use App\Models\Tdr;
@@ -52,7 +52,7 @@ function ajouterBudget(Monde $m, $ptba, string $activite, string $montant)
 it('crée un PTBA aussitôt saisissable, sans validation', function () {
     $ptba = $this->m->ptba();
     expect($ptba->statut)->toBe(StatutPtba::EnCours)->and($ptba->versionCourante()->statut)->toBe('en_vigueur')
-        ->and($this->m->engagement($ptba, '1000')->exists)->toBeTrue();
+        ->and($this->m->depense($ptba, '1000')->exists)->toBeTrue();
 });
 
 it('répartit l\'exemple à 100 000 000 FCFA en 40, 35, 15 et 10 %, sans aucun point à vérifier', function () {
@@ -76,7 +76,7 @@ it('signale les incohérences sans bloquer la saisie', function () {
     $messages = implode(' | ', app(CoherencePtba::class)->controler($v->fresh()));
     expect($messages)->toContain('diffère du budget total')->toContain('A3 : aucun responsable')->toContain('A3 : période')
         ->toContain('A3 : non budgétée')->toContain('dépasse la cible')
-        ->and($this->m->engagement($ptba, '1000')->exists)->toBeTrue();
+        ->and($this->m->depense($ptba, '1000')->exists)->toBeTrue();
 });
 
 it('fige une seule fois le budget initial, que les saisies suivantes ne modifient pas', function () {
@@ -100,15 +100,15 @@ it('ne fige pas un budget sans activité', function () {
     refuse(fn () => $this->ptbas->figerBudgetInitial($vide, $u), 'au moins une activité');
 });
 
-it('refuse que les crédits descendent sous le montant engagé, sans rien écrire', function () {
+it('refuse que les crédits descendent sous le montant décaissé, sans rien écrire', function () {
     $ptba = $this->m->ptba();
-    $this->m->engagement($ptba, '20000000');
+    $this->m->depensePayee($ptba, '20000000');
     $a1 = $this->m->noeud($ptba, 'A1');
     $s = $this->m->sources;
     refuse(fn () => $this->structure->definirBudgetActivite($a1, '45000000', [$s['ETAT']->id => '10000000', $s['BM']->id => '35000000'], $this->m->u['compta']),
-        'passeraient sous le montant déjà engagé');
-    refuse(fn () => $this->structure->definirBudgetActivite($a1, '0', [], $this->m->u['compta']), 'sous le montant déjà engagé');
-    refuse(fn () => $this->structure->retirerElement($a1, $this->m->u['compta']), 'sous le montant déjà engagé');
+        'passeraient sous le montant déjà décaissé');
+    refuse(fn () => $this->structure->definirBudgetActivite($a1, '0', [], $this->m->u['compta']), 'sous le montant déjà décaissé');
+    refuse(fn () => $this->structure->retirerElement($a1, $this->m->u['compta']), 'Des dépenses sont rattachées');
     expect(Argent::somme($ptba->versionCourante()->couts()->pluck('cout_prevu')))->toBe('100000000.00');
 });
 
@@ -182,7 +182,7 @@ it('plafonne aussi les TDR, les marchés et leurs avenants par le budget de la c
     expect($tdrs->creer($ptba, $a1, ['titre' => 'Second', 'montant' => '70000000'], $u)->exists)->toBeTrue();
 });
 
-it('retire une activité avec son budget, sauf si elle porte des TDR ou des engagements', function () {
+it('retire une activité avec son budget, sauf si elle porte des TDR ou des dépenses', function () {
     $ptba = $this->m->ptba();
     $u = $this->m->u['compta'];
     app(TdrService::class)->creer($ptba, $this->m->noeud($ptba, 'A1')->ptba_element_id, ['titre' => 'Étude', 'montant' => '1000000'], $u);
@@ -216,14 +216,14 @@ it('duplique un PTBA, sous-composantes comprises, sans reprendre aucune exécuti
     $ptba = $this->m->ptba('P-DUP', '120000000');
     $u = $this->m->u['compta'];
     $this->structure->ajouterElement($ptba->versionCourante(), TypeElement::Composante, $this->m->noeud($ptba, 'C1')->ptba_element_id, ['code' => 'C1.1', 'libelle' => 'Sous', 'budget' => '5000000'], $u);
-    $this->m->engagement($ptba, '5000000');
+    $this->m->depense($ptba, '5000000');
     app(SuiviPhysiqueService::class)->realiser(Indicateur::where('ptba_id', $ptba->id)->first(), ['quantite' => '20', 'date_effective' => $this->m->jour('04-01')], $u);
     $annee = $this->m->exercice->annee + 1;
     $suivant = Exercice::create(['annee' => $annee, 'date_debut' => "$annee-01-01", 'date_fin' => "$annee-12-31", 'statut' => 'preparation']);
     $copie = $this->ptbas->dupliquer($ptba, $suivant, 'COPIE', $u);
     $version = $copie->versionCourante();
     $noeuds = ElementVersion::where('ptba_version_id', $version->id)->get()->keyBy('code');
-    expect(Engagement::where('ptba_id', $copie->id)->count())->toBe(0)
+    expect(Operation::where('ptba_id', $copie->id)->count())->toBe(0)
         ->and(Realisation::whereIn('indicateur_id', Indicateur::where('ptba_id', $copie->id)->pluck('id'))->count())->toBe(0)
         ->and(Argent::somme($version->credits->pluck('montant')))->toBe('100000000.00')
         ->and($noeuds['C1']->budget)->toBe('120000000.00')

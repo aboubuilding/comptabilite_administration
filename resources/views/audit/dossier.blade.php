@@ -12,13 +12,14 @@
         </ol>
     </x-carte>
     <x-carte titre="2. Chaîne de la dépense" :corps="false">
-        <table class="table table-sm" data-testid="chaine"><thead><tr><th>Étape</th><th>Référence</th><th>Date</th><th class="montant">Montant</th><th>Statut</th><th>Saisi par</th><th>Pièces</th></tr></thead><tbody>
-        @foreach ($objets as $o)
-            <tr><td>{{ ['Engagement' => 'Engagement', 'Degagement' => 'Dégagement', 'Mandatement' => 'Mandatement', 'Decaissement' => 'Décaissement'][class_basename($o)] }}</td>
-                <td><a href="{{ $o->urlDossier() }}">{{ $o->reference }}</a></td>
-                <td>{{ ($o->date_engagement ?? $o->date_mandat ?? $o->date_paiement ?? $o->created_at)->format('d/m/Y') }}</td>
-                <td class="montant">@nombre($o->montant)</td><td><x-statut :statut="$o->statut" /></td>
+        <p class="small text-muted px-3 mb-1">Circuit : {{ $e->circuitVersion->circuit->libelle }} — version {{ $e->circuitVersion->numero }}. <a href="{{ route('depenses.show', $e) }}">Ouvrir la dépense</a></p>
+        <table class="table table-sm" data-testid="chaine"><thead><tr><th>N°</th><th>Phase</th><th>Nature</th><th>Date</th><th class="montant">Montant</th><th>Statut</th><th>Saisi par</th><th>Décision</th><th>Pièces</th></tr></thead><tbody>
+        @foreach ($saisies as $o)
+            <tr><td>{{ $o->id }}</td><td>{{ $o->phase->libelle }}</td><td>{{ \App\Models\Evenement::NATURES[$o->nature] }}@if ($o->motif)<div class="small text-muted">{{ $o->motif }}</div>@endif</td>
+                <td>@date($o->date_evenement)</td>
+                <td class="montant">@nombre($o->montant)</td><td><x-statut :statut="$o->statut" :libelles="\App\Models\Evenement::STATUTS" /></td>
                 <td class="small">{{ $o->saisisseur?->name }}</td>
+                <td class="small">{{ $o->validePar?->name }}{{ $o->valide_le ? ' — '.$o->valide_le->format('d/m/Y H:i') : '' }}</td>
                 <td class="small">@foreach ($o->pieces()->get() as $p)<a href="{{ route('pieces.show', $p) }}">{{ $p->nom_original }}</a><br>@endforeach</td></tr>
         @endforeach
         </tbody></table>

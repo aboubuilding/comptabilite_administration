@@ -54,25 +54,24 @@ test('les trois profils : l\'administrateur fait tout, le comptable saisit, le d
     await directeur.goto('/ptbas');
     await expect(directeur.getByRole('link', { name: 'PTBA-DPSE-2026', exact: true })).toBeVisible();
     await expect(directeur.getByRole('link', { name: 'Nouveau PTBA' })).toHaveCount(0);
-    await directeur.goto('/engagements');
-    await expect(directeur.getByRole('link', { name: /Nouvel engagement/ })).toHaveCount(0);
-    await directeur.getByTestId('liste-engagements').locator('tbody a').first().click();
-    await expect(directeur.getByTestId('statut')).toBeVisible();
-    await expect(directeur.getByRole('button', { name: /Annuler la saisie/ })).toHaveCount(0);
-    await expect(directeur.getByRole('link', { name: 'Modifier', exact: true })).toHaveCount(0);
-    expect((await directeur.goto('/engagements/creer'))!.status()).toBe(403);
+    await directeur.goto('/depenses');
+    await expect(directeur.getByRole('link', { name: /Nouvelle dépense/ })).toHaveCount(0);
+    await directeur.getByTestId('liste-depenses').locator('tbody a').first().click();
+    await expect(directeur.getByTestId('evenements')).toBeVisible();
+    await expect(directeur.getByRole('button', { name: /Saisir|Annuler|Rectifier|Modifier/ })).toHaveCount(0);
+    expect((await directeur.goto('/depenses/creer'))!.status()).toBe(403);
 });
 
 test('une organisation ne voit jamais les données d\'une autre', async ({ browser }) => {
     const a = await profil(browser, 'comptable@demo.test');
-    await a.goto('/engagements?exercice_id=tous');
-    const url = await a.getByTestId('liste-engagements').locator('tbody a').first().getAttribute('href');
+    await a.goto('/depenses?exercice_id=tous');
+    const url = await a.getByTestId('liste-depenses').locator('tbody a').first().getAttribute('href');
 
     const b = await profil(browser, 'comptable.eau@demo.test');
     expect((await b.goto(url!))!.status()).toBe(404);
-    await b.goto('/engagements?exercice_id=tous');
+    await b.goto('/depenses?exercice_id=tous');
     await expect(b.getByTestId('organisation-active')).toContainText('Eau');
-    await expect(b.getByTestId('liste-engagements')).not.toContainText('Première tranche de formation');
+    await expect(b.getByTestId('liste-depenses')).not.toContainText('Première tranche de formation');
 });
 
 test('le menu s\'ouvre sur un écran de smartphone', async ({ browser }) => {

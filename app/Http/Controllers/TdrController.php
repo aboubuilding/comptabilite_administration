@@ -88,7 +88,8 @@ class TdrController extends Controller
 
         return [
             'tdr' => $tdr, 'suivi' => $suivi,
-            'reste' => Argent::moins($tdr->montant, $suivi['engage']),
+            // Le plafond du TDR porte sur le décaissement (validé ou en attente).
+            'reste' => Argent::moins($tdr->montant, $this->credits->consommeSur('tdr_id', $tdr->id)),
             'rattachement' => Activites::libelles([$tdr->activite_element_id])[$tdr->activite_element_id] ?? null,
         ];
     }
@@ -102,7 +103,8 @@ class TdrController extends Controller
 
         return view('tdrs.show', $donnees + [
             'gerer' => $gerer,
-            'engagements' => $user->peut('engagements.consulter', $tdr->directionId()) ? $tdr->engagements()->with(['ligne', 'source'])->get() : collect(),
+            'depenses' => $depenses = ($user->peut('engagements.consulter', $tdr->directionId()) ? $tdr->operations()->with(['ligne', 'source'])->get() : collect()),
+            'montants' => $this->credits->parOperation($depenses->pluck('id')->all()),
             'peutEngager' => $tdr->estActif() && ! Tenant::lectureSeule() && $user->peut('engagements.saisir', $tdr->directionId())
                 && $tdr->ptba->statut->value === 'en_execution' && Argent::positif($donnees['reste']),
         ]);

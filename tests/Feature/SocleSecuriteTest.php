@@ -1,7 +1,7 @@
 <?php
 
 use App\Models as M;
-use App\Services\Execution\EngagementService;
+use App\Services\Execution\DepenseService;
 use App\Services\PieceJointeService;
 use App\Services\UtilisateurService;
 use App\Support\Droits;
@@ -93,7 +93,7 @@ it('donne tout à l\'administrateur, la saisie sans paramètres au comptable et 
     $page('directeur', '/tableau-de-bord')->assertOk()->assertSee('Plans de travail (PTBA)')->assertSee('Journal d\'audit')->assertDontSee('Créer un PTBA')->assertDontSee('Utilisateurs');
     $page('compta', '/administration/utilisateurs')->assertForbidden();
     $page('compta', '/audit')->assertForbidden();
-    foreach (['/ptbas/creer', '/engagements/creer', '/imports', '/administration/utilisateurs', '/administration/organisation'] as $url) {
+    foreach (['/ptbas/creer', '/depenses/creer', '/imports', '/administration/utilisateurs', '/administration/organisation'] as $url) {
         expect($page('directeur', $url)->status())->toBe(403, $url);
         expect($page('admin', $url)->status())->toBe(200, $url);
     }
@@ -133,7 +133,7 @@ it('ne teste jamais le nom d\'un rôle dans le code', function () {
 it('contrôle le type réel des pièces et les stocke hors du dossier public', function () {
     $m = Monde::creer();
     $ptba = $m->ptba();
-    $e = $m->engagement($ptba, '1000');
+    $e = M\Evenement::where('operation_id', $m->depense($ptba, '1000')->id)->firstOrFail();
     $u = $m->u['compta'];
     $service = app(PieceJointeService::class);
     $faux = tempnam(sys_get_temp_dir(), 'x');
@@ -144,7 +144,7 @@ it('contrôle le type réel des pièces et les stocke hors du dossier public', f
     $piece = $e->pieces()->first();
     expect($piece->chemin)->toStartWith("organisations/{$m->org->id}/")->and(Storage::disk('local')->exists($piece->chemin))->toBeTrue()->and($piece->empreinte)->toHaveLength(64);
     $m->activer();
-    app(EngagementService::class)->annuler($e, $u, 'Erreur de saisie');
+    app(DepenseService::class)->corriger($e, 'annulation', ['date_evenement' => $m->jour('05-01'), 'motif' => 'Erreur de saisie'], $u);
     refuse(fn () => $service->retirer($piece, $u), 'sont conservées');
 });
 
@@ -164,7 +164,7 @@ it('bloque le Super Administrateur hors de l\'espace d\'une organisation et prot
     refuse(fn () => app(UtilisateurService::class)->enregistrer(['name' => 'A', 'email' => $m->u['admin']->email, 'actif' => false, 'role_id' => M\Role::value('id')], $m->u['admin'], $m->u['admin']), 'ne peut pas être désactivé');
     Tenant::oublier();
     $this->actingAs($m->u['super'])->get('/tableau-de-bord')->assertRedirect('/plateforme/organisations');
-    expect(M\Engagement::count())->toBe(0); // sans contexte : fermé par défaut
+    expect(M\Operation::count())->toBe(0); // sans contexte : fermé par défaut
 });
 
 it('crée le premier Super Administrateur en ligne de commande, avec un mot de passe robuste', function () {

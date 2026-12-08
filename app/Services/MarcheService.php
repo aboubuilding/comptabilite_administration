@@ -2,18 +2,17 @@
 
 namespace App\Services;
 
-use App\Enums\StatutOperation;
 use App\Models\Avenant;
 use App\Models\ElementVersion;
 use App\Models\Exercice;
-use App\Models\Ptba;
-use App\Models\PtbaElement;
 use App\Models\Facture;
 use App\Models\Fournisseur;
 use App\Models\LigneBudgetaire;
 use App\Models\Livrable;
 use App\Models\Marche;
 use App\Models\MarcheEtape;
+use App\Models\Ptba;
+use App\Models\PtbaElement;
 use App\Models\User;
 use App\Repositories\Interfaces\CreditRepositoryInterface;
 use App\Services\Ptba\EnveloppeComposante;
@@ -75,11 +74,10 @@ class MarcheService
             }
             $m = $this->verrouiller($marche);
             $this->exigerVivant($m);
-            $engage = $this->credits->engageActifMarche($m->id);
-            if (Argent::positif($engage)) {
-                RegleMetier::si((int) $champs['fournisseur_id'] !== $m->fournisseur_id, 'Le titulaire ne change plus : des engagements sont liés.');
-                RegleMetier::si(! Argent::egal($champs['montant'], $m->montant), 'Des engagements sont liés : modifiez le montant par avenant.');
-                RegleMetier::si($champs['activite_element_id'] !== $m->activite_element_id, 'L\'activité du marché ne change plus : des engagements sont liés.');
+            if ($this->credits->dependances('marche_id', $m->id)) {
+                RegleMetier::si((int) $champs['fournisseur_id'] !== $m->fournisseur_id, 'Le titulaire ne change plus : des dépenses sont liées.');
+                RegleMetier::si(! Argent::egal($champs['montant'], $m->montant), 'Des dépenses sont liées : modifiez le montant par avenant.');
+                RegleMetier::si($champs['activite_element_id'] !== $m->activite_element_id, 'L\'activité du marché ne change plus : des dépenses sont liées.');
             }
             $surveiller = $champs['activite_element_id'] !== $m->activite_element_id || Argent::superieur($champs['montant'], $m->montant);
             $m->update($champs);
@@ -116,7 +114,7 @@ class MarcheService
             RegleMetier::si(! in_array($cible, Marche::TRANSITIONS[$m->statut], true), 'Transition interdite depuis « '.Marche::STATUTS[$m->statut].' ».');
             if (in_array($cible, ['annule', 'resilie'], true)) {
                 RegleMetier::si(blank($motif), 'Un motif est obligatoire.');
-                RegleMetier::si($cible === 'annule' && Argent::positif($this->credits->engageActifMarche($m->id)), 'Annulation impossible : des engagements actifs sont liés au marché.');
+                RegleMetier::si($cible === 'annule' && $this->credits->dependances('marche_id', $m->id), 'Annulation impossible : des dépenses en cours sont liées au marché.');
             }
             $m->update(['statut' => $cible, 'motif_statut' => $motif]);
         });
@@ -158,8 +156,8 @@ class MarcheService
             $m = $this->verrouiller($marche);
             $this->exigerVivant($m);
             $nouveau = Argent::plus($m->plafond(), $montant);
-            $engage = $this->credits->engageActifMarche($m->id);
-            RegleMetier::si(Argent::superieur($engage, $nouveau), 'L\'avenant ramènerait le marché sous le montant engagé ('.Argent::format($engage).').');
+            $decaisse = $this->credits->consommeSur('marche_id', $m->id);
+            RegleMetier::si(Argent::superieur($decaisse, $nouveau), 'L\'avenant ramènerait le marché sous le montant décaissé ('.Argent::format($decaisse).').');
             RegleMetier::si(! Argent::positif($nouveau), 'Le montant du marché deviendrait nul ou négatif.');
             $avenant = Avenant::create(['marche_id' => $m->id, 'numero' => $d['numero'], 'montant' => $montant, 'date_avenant' => $d['date_avenant'], 'motif' => $d['motif'], 'cree_par' => $user->id]);
             if ($ptba && Argent::positif($montant)) {
@@ -205,7 +203,7 @@ class MarcheService
     {
         Droits::exiger($user, 'marches.gerer');
         RegleMetier::si($f->statut === 'annulee', 'Facture déjà annulée.');
-        RegleMetier::si($f->mandatements()->whereIn('statut', StatutOperation::ACTIFS)->exists(), 'Un mandat actif s\'appuie sur cette facture.');
+        RegleMetier::si($f->evenements()->whereIn('statut', ['valide', 'en_attente'])->exists(), 'Une saisie de dépense s\'appuie sur cette facture.');
         $f->update(['statut' => 'annulee', 'motif_annulation' => $motif]);
     }
 }

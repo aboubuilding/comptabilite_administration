@@ -2,7 +2,7 @@
 <x-layouts.app titre="Financements par source">
         <x-filtres-situation :filtres="$filtres" :exercices="$exercices" :directions="$directions" :ptbas="$ptbas" :sources="$sources" :bailleurs="$bailleurs" :reset="route('financements')" />
     <x-carte :corps="false"><table class="table table-hover" data-testid="financements">
-        <thead><tr><th>Source</th><th>Bailleur</th><th class="montant">Contribution (crédits)</th><th class="montant">Part</th><th class="montant">Mobilisé</th><th class="montant">Engagé</th><th class="montant">Mandaté</th><th class="montant">Décaissé</th><th class="montant">Solde disponible</th></tr></thead><tbody>
+        <thead><tr><th>Source</th><th>Bailleur</th><th class="montant">Contribution (crédits)</th><th class="montant">Part</th><th class="montant">Mobilisé</th><th class="montant">Engagé</th><th class="montant">Ordonnancé</th><th class="montant">Décaissé</th><th class="montant">Solde disponible</th></tr></thead><tbody>
         @forelse ($rangs as $r)
             <tr><td><strong>{{ $r['source']->code }}</strong> {{ $r['source']->libelle }}</td><td>{{ $r['source']->bailleur?->sigle ?? '—' }}</td><td class="montant">@nombre($r['totaux']['credit'])</td><td class="montant">@taux(Argent::taux($r['totaux']['credit'], $total['credit']))</td><td class="montant">@nombre($r['mobilise'])</td><td class="montant">@nombre($r['totaux']['engage'])</td><td class="montant">@nombre($r['totaux']['mandate'])</td><td class="montant">@nombre($r['totaux']['paye'])</td><td class="montant">@nombre($r['totaux']['disponible'])</td></tr>
         @empty<tr><td colspan="9" class="text-muted">Aucun financement.</td></tr>@endforelse

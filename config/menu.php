@@ -29,14 +29,13 @@ return [
         ['Fournisseurs', 'referentiels.index', ['fournisseurs'], 'fournisseurs.consulter', 'truck'],
     ],
     'Exécution' => [
-        ['Engagements', 'engagements.index', [], 'engagements.consulter', 'pen'],
-        ['Mandatements', 'mandatements.index', [], 'mandatements.consulter', 'file-earmark-check'],
-        ['Décaissements', 'decaissements.index', [], 'decaissements.consulter', 'cash-coin'],
+        ['Dépenses', 'depenses.index', [], 'engagements.consulter', 'pen'],
+        ['Nouvelle dépense', 'depenses.create', [], 'engagements.saisir', 'plus-circle'],
         ['Comptes et caisses', 'referentiels.index', ['comptes-tresorerie'], 'decaissements.consulter', 'wallet2'],
         ['Circuits de la dépense', 'circuits.index', [], 'circuits.consulter', 'signpost-2'],
     ],
     'Dépenses hors PTBA' => [
-        ['Dépenses hors PTBA', 'engagements.index', ['rattachement' => 'hors_ptba'], 'engagements.consulter', 'bag'],
+        ['Dépenses hors PTBA', 'depenses.index', ['rattachement' => 'hors_ptba'], 'engagements.consulter', 'bag'],
         ['Lignes et crédits hors PTBA', 'lignes-hors.index', [], 'hors_ptba.consulter', 'table'],
         ['Catégories de dépenses', 'referentiels.index', ['categories'], 'hors_ptba.consulter', 'tags'],
         ['Nomenclature PIP', 'referentiels.index', ['rubriques-pip'], 'hors_ptba.consulter', 'diagram-3'],

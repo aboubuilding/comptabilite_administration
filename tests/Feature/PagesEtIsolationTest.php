@@ -1,6 +1,7 @@
 <?php
 
 use App\Models as M;
+use App\Services\Execution\DepenseService;
 use App\Services\Reporting\EtatsService;
 use App\Support\Tenancy\Tenant;
 use Database\Seeders\DemoSeeder;
@@ -27,8 +28,8 @@ function urlsDe(int $organisation): array
 {
     return Tenant::pour($organisation, function () {
         $urls = ['/tdrs', '/tdrs/creer', '/tableau-de-bord', '/profil', '/ptbas', '/ptbas/creer', '/projets', '/projets/creer', '/circuits', '/activites', '/suivi-physique',
-            '/financements', '/mobilisations', '/mobilisations/creer', '/engagements', '/engagements?rattachement=hors_ptba', '/engagements/creer', '/engagements/creer?rattachement=hors_ptba',
-            '/mandatements', '/mandatements/creer', '/mandatements?a_payer=1', '/decaissements', '/decaissements/creer', '/lignes-hors-ptba', '/lignes-hors-ptba/creer',
+            '/financements', '/mobilisations', '/mobilisations/creer', '/depenses', '/depenses?rattachement=hors_ptba', '/depenses/creer', '/depenses/creer?rattachement=hors_ptba',
+            '/depenses?a_valider=1&exercice_id=tous', '/lignes-hors-ptba', '/lignes-hors-ptba/creer',
             '/marches', '/marches/creer', '/livrables', '/factures', '/situation', '/etats', '/imports', '/audit', '/audit/parcours',
             '/administration/organisation', '/administration/utilisateurs', '/administration/utilisateurs/create', '/imports/modele'];
         foreach (['directions', 'services', 'exercices', 'bailleurs', 'sources', 'fournisseurs', 'comptes-tresorerie', 'categories', 'rubriques-pip'] as $ref) {
@@ -66,22 +67,19 @@ function urlsObjets(int $organisation): array
         foreach (M\Projet::all() as $projet) {
             array_push($urls, "/projets/{$projet->id}", "/projets/{$projet->id}/modifier");
         }
-        foreach (['engagements' => M\Engagement::class, 'mandatements' => M\Mandatement::class, 'decaissements' => M\Decaissement::class, 'mobilisations' => M\Mobilisation::class,
-            'marches' => M\Marche::class, 'fournisseurs' => M\Fournisseur::class, 'imports' => M\Import::class] as $base => $classe) {
+        foreach (['depenses' => M\Operation::class, 'mobilisations' => M\Mobilisation::class, 'marches' => M\Marche::class, 'fournisseurs' => M\Fournisseur::class, 'imports' => M\Import::class] as $base => $classe) {
             foreach ($classe::all() as $o) {
                 $urls[] = "/$base/{$o->id}";
             }
         }
-        foreach (['engagements' => M\Engagement::class, 'mandatements' => M\Mandatement::class, 'decaissements' => M\Decaissement::class, 'mobilisations' => M\Mobilisation::class] as $base => $classe) {
-            if ($o = $classe::where('statut', '!=', 'annule')->first()) {
-                $urls[] = "/$base/{$o->id}/modifier";
-            }
+        if ($o = M\Mobilisation::where('statut', '!=', 'annule')->first()) {
+            $urls[] = "/mobilisations/{$o->id}/modifier";
         }
         foreach (M\Tdr::all() as $t) {
             array_push($urls, "/tdrs/{$t->id}", "/tdrs/{$t->id}/pdf");
         }
         if ($t = M\Tdr::where('statut', 'actif')->first()) {
-            array_push($urls, "/tdrs/{$t->id}/modifier", "/engagements/creer?tdr={$t->id}", "/engagements/creer?activite={$t->activite_element_id}",
+            array_push($urls, "/tdrs/{$t->id}/modifier", "/depenses/creer?tdr={$t->id}", "/depenses/creer?activite={$t->activite_element_id}",
                 "/tdrs/creer?activite={$t->activite_element_id}", "/marches/creer?activite={$t->activite_element_id}");
         }
         if ($m = M\Marche::first()) {
@@ -90,7 +88,7 @@ function urlsObjets(int $organisation): array
         foreach (M\LigneBudgetaire::whereNull('ptba_id')->get() as $l) {
             $urls[] = "/lignes-hors-ptba/{$l->id}";
         }
-        foreach (M\Engagement::all() as $e) {
+        foreach (M\Operation::all() as $e) {
             $urls[] = "/audit/parcours/{$e->id}";
         }
         foreach (['directions' => M\Direction::class, 'sources' => M\SourceFinancement::class, 'bailleurs' => M\Bailleur::class, 'fournisseurs' => M\Fournisseur::class, 'exercices' => M\Exercice::class] as $ref => $classe) {
@@ -167,8 +165,8 @@ it('ne montre jamais les données d\'une organisation à une autre', function ()
     expect($fuites)->toBe([]);
 
     // Les listes, états et exports de B ne contiennent aucune référence ni nom propre à A.
-    $marques = Tenant::pour($this->orgA, fn () => M\Engagement::pluck('reference')->merge(M\Ptba::pluck('intitule'))->merge(M\Fournisseur::where('code', '!=', 'F001')->pluck('raison_sociale'))->all());
-    $referencesB = Tenant::pour($this->orgB, fn () => M\Engagement::pluck('reference')->all());
+    $marques = Tenant::pour($this->orgA, fn () => M\Operation::pluck('reference')->merge(M\Ptba::pluck('intitule'))->merge(M\Fournisseur::where('code', '!=', 'F001')->pluck('raison_sociale'))->all());
+    $referencesB = Tenant::pour($this->orgB, fn () => M\Operation::pluck('reference')->all());
     $marques = array_diff($marques, $referencesB);
     foreach (['comptable.eau@demo.test', 'admin.eau@demo.test'] as $email) {
         foreach (array_merge(urlsDe($this->orgB), array_map(fn ($e) => "/etats/$e?exercice_id=tous", ['ptba-direction', 'financements', 'engagements', 'mandatements', 'decaissements', 'non-soldes'])) as $url) {
@@ -186,36 +184,52 @@ it('ne montre jamais les données d\'une organisation à une autre', function ()
 });
 
 it('refuse les écritures croisées et l\'assignation d\'identifiants étrangers', function () {
-    [$engagement, $ligne, $source, $fournisseur] = Tenant::pour($this->orgA, fn () => [M\Engagement::where('statut', 'valide')->first(), M\LigneBudgetaire::first(), M\SourceFinancement::first(), M\Fournisseur::first()]);
+    [$op, $ev, $phase, $ligne, $source, $fournisseur] = Tenant::pour($this->orgA, function () {
+        $op = M\Operation::where('reference', 'like', 'DEP-%')->firstOrFail();
+        $ev = M\Evenement::where('operation_id', $op->id)->where('nature', 'realisation')->where('statut', 'valide')->firstOrFail();
+
+        return [$op, $ev, M\CircuitPhase::where('circuit_version_id', $op->circuit_version_id)->orderBy('ordre')->first(), M\LigneBudgetaire::first(), M\SourceFinancement::first(), M\Fournisseur::first()];
+    });
     $intrus = compte('comptable.eau@demo.test');
+    $tentatives = [
+        fn () => $this->postJson("/saisies/{$ev->id}/corriger/annulation", ['date_evenement' => '2026-05-05', 'motif' => 'Tentative']),
+        fn () => $this->postJson("/saisies/{$ev->id}/valider"),
+        fn () => $this->postJson("/depenses/{$op->id}/phases/{$phase->id}", ['montant' => '1000', 'date_evenement' => '2026-05-05']),
+        fn () => $this->putJson("/depenses/{$op->id}", ['objet' => 'Intrusion']),
+        fn () => $this->post("/pieces/Evenement/{$ev->id}", ['categorie' => 'justificatif', 'fichier' => UploadedFile::fake()->create('a.pdf', 2, 'application/pdf')]),
+    ];
+    foreach ($tentatives as $tentative) {
+        Tenant::oublier();
+        $this->actingAs($intrus);
+        $tentative()->assertNotFound();
+    }
     Tenant::oublier();
-    $this->actingAs($intrus)->post("/operations/engagement/{$engagement->id}/annuler", ['motif' => 'Tentative'])->assertNotFound();
-    Tenant::oublier();
-    $this->actingAs($intrus)->post("/pieces/Engagement/{$engagement->id}", ['categorie' => 'justificatif', 'fichier' => UploadedFile::fake()->create('a.pdf', 2, 'application/pdf')])->assertNotFound();
-    Tenant::oublier();
-    $this->actingAs($intrus)->from('/engagements/creer')->post('/engagements', ['ligne_budgetaire_id' => $ligne->id, 'source_id' => $source->id, 'fournisseur_id' => $fournisseur->id,
-        'montant' => '1000', 'date_engagement' => '2026-05-05', 'objet' => 'Intrusion'])->assertSessionHasErrors(['ligne_budgetaire_id', 'source_id', 'fournisseur_id']);
-    expect(Tenant::pour($this->orgA, fn () => M\Engagement::find($engagement->id)->statut->value))->toBe('valide');
+    $this->actingAs($intrus)->postJson('/depenses', ['ligne_budgetaire_id' => $ligne->id, 'source_id' => $source->id, 'fournisseur_id' => $fournisseur->id,
+        'montant' => '1000', 'date_evenement' => '2026-05-05', 'objet' => 'Intrusion'])->assertStatus(422)->assertJsonValidationErrors(['ligne_budgetaire_id', 'source_id', 'fournisseur_id']);
+    expect(Tenant::pour($this->orgA, fn () => [M\Evenement::where('operation_id', $op->id)->count(), $op->fresh()->objet]))->toBe([M\Evenement::withoutGlobalScopes()->where('operation_id', $op->id)->count(), $op->objet]);
 });
 
 it('laisse l\'administrateur général lire et écrire dans l\'organisation choisie, en journalisant ses actions', function () {
     $super = compte('superadmin@demo.test');
-    visiter($this, $super, '/engagements')->assertRedirect('/plateforme/organisations');
+    visiter($this, $super, '/depenses')->assertRedirect('/plateforme/organisations');
     visiter($this, $super, "/plateforme/organisations/{$this->orgA}")->assertOk()->assertSee('Entrer dans l');
     Tenant::oublier();
 
     $this->actingAs($super)->post("/plateforme/organisations/{$this->orgA}/entrer")->assertRedirect('/tableau-de-bord');
-    $this->get('/engagements')->assertOk()->assertSee('administrateur général');
-    $e = Tenant::pour($this->orgA, fn () => M\Engagement::where('statut', 'valide')->whereDoesntHave('mandatements')->whereDoesntHave('degagements')->first());
-    $this->post("/operations/engagement/{$e->id}/annuler", ['motif' => 'Annulation par la plateforme'])->assertRedirect();
-    expect(Tenant::pour($this->orgA, fn () => M\Engagement::find($e->id)->statut->value))->toBe('annule')
-        ->and(M\JournalAudit::where('organisation_id', $this->orgA)->where('user_id', $super->id)->where('par_administrateur_general', true)->where('objet_type', 'Engagement')->exists())->toBeTrue()
+    $this->get('/depenses')->assertOk()->assertSee('administrateur général');
+    // Une dépense dont seule la première phase est saisie : son annulation est possible.
+    $ev = Tenant::pour($this->orgA, fn () => M\Evenement::where('nature', 'realisation')->where('statut', 'valide')
+        ->whereNotIn('operation_id', M\Evenement::where('ordre_phase', '>', 1)->select('operation_id'))
+        ->whereNotIn('id', M\Evenement::whereNotNull('evenement_origine_id')->select('evenement_origine_id'))->firstOrFail());
+    $this->post("/saisies/{$ev->id}/corriger/annulation", ['date_evenement' => today()->toDateString(), 'motif' => 'Annulation par la plateforme'])->assertRedirect();
+    expect(Tenant::pour($this->orgA, fn () => app(DepenseService::class)->netSaisie(M\Evenement::find($ev->id))))->toBe('0.00')
+        ->and(M\JournalAudit::where('organisation_id', $this->orgA)->where('user_id', $super->id)->where('par_administrateur_general', true)->where('objet_type', 'Evenement')->exists())->toBeTrue()
         ->and(M\JournalAudit::where('action', 'entree_organisation')->where('organisation_id', $this->orgA)->exists())->toBeTrue();
 
     // En changeant d'organisation, les données de la première ne sont plus accessibles.
     $this->delete('/plateforme/organisation-active')->assertRedirect('/plateforme/organisations');
     $this->post("/plateforme/organisations/{$this->orgB}/entrer")->assertRedirect('/tableau-de-bord');
-    $this->get("/engagements/{$e->id}")->assertNotFound();
+    $this->get("/depenses/{$ev->operation_id}")->assertNotFound();
 });
 
 it('produit chaque état en Excel et en PDF avec les totaux de l\'écran', function () {

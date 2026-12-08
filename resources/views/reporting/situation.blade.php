@@ -5,12 +5,12 @@
         <x-champ nom="par" libelle="Regrouper par" :options="SituationService::DIMENSIONS" :valeur="$par" :vide="false" col="col-6 col-md-2" id="f-par" />
     </x-filtres-situation>
     <div class="row g-2 mb-3">
-        <x-kpi libelle="Mandaté / engagé" :valeur="Argent::formatTaux($totaux['mandate_sur_engage'])" /><x-kpi libelle="Décaissé / mandaté" :valeur="Argent::formatTaux($totaux['decaisse_sur_mandate'])" />
+        <x-kpi libelle="Ordonnancé / engagé" :valeur="Argent::formatTaux($totaux['mandate_sur_engage'])" /><x-kpi libelle="Décaissé / ordonnancé" :valeur="Argent::formatTaux($totaux['decaisse_sur_mandate'])" />
         <x-kpi libelle="Reste à mandater" :valeur="Argent::format($totaux['reste_a_mandater'])" /><x-kpi libelle="Reste à payer" :valeur="Argent::format($totaux['reste_a_payer'])" />
     </div>
     <x-carte :corps="false">
         <table class="table table-sm table-hover" data-testid="situation">
-            <thead><tr><th>{{ SituationService::DIMENSIONS[$par] }}</th><th class="montant">Crédits</th><th class="montant">Engagé</th><th class="montant">Mandaté</th><th class="montant">Décaissé</th><th class="montant">Disponible</th><th class="montant">Tx eng.</th><th class="montant">Tx mand.</th><th class="montant">Tx décais.</th></tr></thead>
+            <thead><tr><th>{{ SituationService::DIMENSIONS[$par] }}</th><th class="montant">Crédits</th><th class="montant">Engagé</th><th class="montant">Ordonnancé</th><th class="montant">Décaissé</th><th class="montant">Disponible</th><th class="montant">Tx eng.</th><th class="montant">Tx ordo.</th><th class="montant">Tx décais.</th></tr></thead>
             <tbody>
             @forelse ($groupes as $g)
                 @php $t = $g['totaux']; @endphp
