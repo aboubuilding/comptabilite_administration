@@ -91,25 +91,6 @@
             @endforeach
         @endif
 
-        <x-carte titre="Budget de l'activité : lignes et sources" :corps="false">
-            @if ($modifiable)
-                <x-slot:actions><a class="btn btn-sm btn-primary" href="{{ route('ptbas.lignes.create', [$ptba, 'activite' => $noeud->ptba_element_id]) }}"><i aria-hidden="true" class="bi bi-plus-lg"></i> Ajouter une ligne budgétaire</a></x-slot:actions>
-            @endif
-            <table class="table table-sm align-middle" data-testid="budget-activite">
-                <thead><tr><th>Ligne</th><th class="montant">Coût prévu</th><th class="montant">Financé</th><th>Sources</th><th></th></tr></thead>
-                <tbody>
-                @forelse ($lignes as $c)
-                    <tr><td><strong>{{ $c['cout']->ligne->code }}</strong> {{ $c['cout']->ligne->libelle }}</td><td class="montant">@nombre($c['cout']->cout_prevu)</td><td class="montant">@nombre(Argent::somme($c['credits']->pluck('montant')))</td>
-                        <td class="small">@foreach ($c['credits'] as $x)<span class="badge text-bg-light border">{{ $sources[$x->source_id] }} : @nombre($x->montant)</span> @endforeach</td>
-                        <td class="text-end">@if ($modifiable)<a class="btn btn-sm btn-outline-secondary" href="{{ route('ptbas.lignes.edit', [$ptba, $c['cout']->ligne_budgetaire_id]) }}"><i aria-hidden="true" class="bi bi-pencil"></i> Modifier</a>@endif</td></tr>
-                @empty
-                    <tr><td colspan="5" class="text-muted">Aucune ligne : cette activité n'est pas encore budgétée.</td></tr>
-                @endforelse
-                @if ($lignes->isNotEmpty())<tr class="total"><td>Budget</td><td class="montant" data-testid="budget-activite-total">@nombre(Argent::somme($lignes->pluck('cout.cout_prevu')))</td><td class="montant">@nombre(Argent::somme($lignes->flatMap(fn ($c) => $c['credits']->pluck('montant'))))</td><td colspan="2"></td></tr>@endif
-                </tbody>
-            </table>
-        </x-carte>
-
         @if ($executions)
             <x-carte titre="TDR et marchés de l'activité">
                 @foreach ($executions as $x)
@@ -120,6 +101,86 @@
                 @endforeach
             </x-carte>
         @endif
+    @endif
+
+    {{-- Budget et exécution par source : crédits de l'activité, ou cumul (et répartition) de la composante. --}}
+    @php
+        $idsSources = array_unique(array_merge(array_keys($budgetSources), array_keys($parts ?? []), $executionSources->keys()->all()));
+        $lignesSources = $sources->only($idsSources)->sortBy('code');
+        $totalExec = fn (string $m) => Argent::somme($executionSources->pluck($m));
+    @endphp
+    <x-carte :titre="$estActivite ? 'Budget et exécution par source' : 'Répartition et exécution par source'" :corps="false">
+        @if ($modifiable)
+            <x-slot:actions>
+                @if ($estActivite)
+                    <x-bouton-modale cible="budget-activite" icone="calculator" data-testid="budgetiser">Budgétiser par source</x-bouton-modale>
+                    <a class="btn btn-sm btn-outline-primary" href="{{ route('ptbas.activites.programmation', [$ptba, $noeud->ptba_element_id]) }}"><i aria-hidden="true" class="bi bi-calendar3"></i> Programmation financière</a>
+                @else
+                    <x-bouton-modale cible="repartition-composante" icone="bank" data-testid="repartir">Répartir par source</x-bouton-modale>
+                    <form method="POST" action="{{ route('ptbas.composantes.financement.recalculer', [$ptba, $noeud->ptba_element_id]) }}" data-ajax
+                          data-confirm="Remplacer la répartition par le cumul des activités, source par source ?">@csrf
+                        <button class="btn btn-sm btn-outline-primary" data-testid="recalculer-repartition"><i aria-hidden="true" class="bi bi-arrow-repeat"></i> Recalculer depuis les activités</button></form>
+                @endif
+            </x-slot:actions>
+        @endif
+        <table class="table table-sm align-middle" data-testid="budget-sources">
+            <thead><tr><th>Source</th>@if (! $estActivite)<th class="montant">Part fixée</th>@endif<th class="montant">{{ $estActivite ? 'Crédit' : 'Activités' }}</th>
+                <th class="montant">Engagé</th><th class="montant">Mandaté</th><th class="montant">Décaissé</th><th class="montant">Taux de décaissement</th></tr></thead>
+            <tbody>
+            @forelse ($lignesSources as $s)
+                @php $x = $executionSources[$s->id] ?? null; $b = $budgetSources[$s->id] ?? '0'; @endphp
+                <tr><td><strong>{{ $s->code }}</strong> <span class="small text-muted">{{ $s->libelle }}</span></td>
+                    @if (! $estActivite)<td class="montant">{{ $parts === null ? '—' : Argent::format($parts[$s->id] ?? '0', false) }}</td>@endif
+                    <td class="montant">@nombre($b)</td><td class="montant">@nombre($x['engage'] ?? '0')</td><td class="montant">@nombre($x['mandate'] ?? '0')</td>
+                    <td class="montant">@nombre($x['paye'] ?? '0')</td><td class="montant">@taux(Argent::taux($x['paye'] ?? '0', $b))</td></tr>
+            @empty
+                <tr><td colspan="7" class="text-muted">{{ $estActivite ? 'Activité non budgétée.' : 'Aucune activité budgétée.' }}</td></tr>
+            @endforelse
+            @if ($lignesSources->isNotEmpty())
+                <tr class="total"><td>Total</td>@if (! $estActivite)<td class="montant">{{ $parts === null ? '—' : Argent::format(Argent::somme($parts), false) }}</td>@endif
+                    <td class="montant" data-testid="budget-sources-total">@nombre(Argent::somme($budgetSources))</td><td class="montant">@nombre($totalExec('engage'))</td>
+                    <td class="montant">@nombre($totalExec('mandate'))</td><td class="montant">@nombre($totalExec('paye'))</td>
+                    <td class="montant">@taux(Argent::taux($totalExec('paye'), Argent::somme($budgetSources)))</td></tr>
+            @endif
+            </tbody>
+        </table>
+        @if ($estActivite)
+            <p class="small px-3 mb-2">Budget de l'activité : <strong data-testid="budget-activite-total">@montant($cout ?? '0')</strong>
+                @if ($cout !== null && ! Argent::egal($cout, Argent::somme($budgetSources))) · non financé : <strong>@montant(Argent::moins($cout, Argent::somme($budgetSources)))</strong>@endif</p>
+            @if ($programmationFinanciere->isNotEmpty())
+                <div class="px-3 pb-2 small" data-testid="programmation-financiere">Programmation financière :
+                    @foreach ($programmationFinanciere->sortKeys() as $m => $montant)<span class="badge text-bg-light border">{{ \App\Support\Mois::COURTS[$m] }} @nombre($montant)</span> @endforeach</div>
+            @endif
+        @endif
+    </x-carte>
+    @if ($modifiable && $estActivite)
+        <x-modale modale-id="budget-activite" :titre="'Budget de l\'activité '.$noeud->code" icone="calculator" :action="route('ptbas.activites.budget', [$ptba, $noeud->ptba_element_id])"
+                  methode="PUT" bouton="Enregistrer le budget" :ouvrir="request('modale') === 'budget'" ajax>
+            <x-groupe titre="Budget de l'activité" icone="calculator">
+                <x-champ nom="cout" libelle="Budget (FCFA)" type="montant" :valeur="$cout" aide="Vide : la somme des crédits." />
+            </x-groupe>
+            <x-groupe titre="Crédits par source" icone="bank" :aide="$partsParent !== null ? 'La composante est répartie par source : chaque crédit reste dans le disponible indiqué.' : null">
+                @foreach ($sourcesSaisie as $s)
+                    @php
+                        $actuel = $budgetSources[$s->id] ?? '0';
+                        $aide = $partsParent === null ? null
+                            : 'Disponible dans la composante : '.Argent::format(Argent::moins($partsParent[$s->id] ?? '0', Argent::moins($cumulParent[$s->id] ?? '0', $actuel)));
+                    @endphp
+                    <x-champ :nom="'credits['.$s->id.']'" :libelle="$s->code.' — '.$s->libelle" type="montant" :valeur="$budgetSources[$s->id] ?? null" :aide="$aide" />
+                @endforeach
+            </x-groupe>
+        </x-modale>
+    @endif
+    @if ($modifiable && ! $estActivite)
+        <x-modale modale-id="repartition-composante" :titre="'Répartition par source de '.$noeud->code" icone="bank" :action="route('ptbas.composantes.financement', [$ptba, $noeud->ptba_element_id])"
+                  methode="PUT" bouton="Enregistrer la répartition" :ouvrir="request('modale') === 'repartition'" ajax>
+            <p class="small text-muted mb-0">Le budget de la composante devient la somme des parts ; ses activités ne peuvent pas dépasser, source par source, la part fixée.
+                Toutes les parts vides suppriment la répartition.</p>
+            @foreach ($sourcesSaisie as $s)
+                <x-champ :nom="'parts['.$s->id.']'" :libelle="$s->code.' — '.$s->libelle" type="montant" :valeur="$parts[$s->id] ?? null"
+                         :aide="'Activités : '.Argent::format($budgetSources[$s->id] ?? '0')" />
+            @endforeach
+        </x-modale>
     @endif
     <x-pieces :objet="$noeud" titre="Pièces de l'élément" />
 </x-layouts.app>

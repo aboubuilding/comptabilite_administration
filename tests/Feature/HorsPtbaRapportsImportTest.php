@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\StatutPtba;
+use App\Enums\TypeElement;
 use App\Imports\ImportPtbaService;
 use App\Imports\ModelePtbaExcel;
 use App\Models as M;
@@ -163,12 +165,12 @@ it('n\'écrit rien quand le fichier est erroné et signale chaque ligne', functi
         ['niveau' => 'Ligne budgétaire', 'code' => 'LI', 'parent' => 'AI', 'libelle' => 'Ligne importée', 'source' => 'ETAT', 'montant' => '1'], // doublon
         ['niveau' => 'Ligne budgétaire', 'code' => 'LJ', 'parent' => 'AI', 'libelle' => 'X', 'source' => 'XXX', 'montant' => '10'],
         ['niveau' => 'Ligne budgétaire', 'code' => 'LK', 'parent' => 'AI', 'libelle' => 'X', 'source' => 'ETAT', 'montant' => 'douze'],
-        ['niveau' => 'Ligne budgétaire', 'code' => 'L1', 'parent' => 'A1', 'libelle' => 'X', 'source' => 'ETAT', 'montant' => '10'], // déjà dans le PTBA
+        ['niveau' => 'Ligne budgétaire', 'code' => 'L1', 'parent' => 'A1', 'libelle' => 'X', 'source' => 'ETAT', 'montant' => '10'], // A1 déjà budgétée
         ['niveau' => 'Activité', 'code' => 'AZ', 'libelle' => 'Sans composante'],
     ])), $this->m->u['compta']);
     $erreurs = $import->lignes()->get()->mapWithKeys(fn ($l) => [$l->numero => implode(' ', $l->erreurs)]);
     expect($import->statut)->toBe('en_erreur')->and($erreurs[2])->toBe('')->and($erreurs[7])->toContain('Doublon')
-        ->and($erreurs[8])->toContain('inconnue')->and($erreurs[9])->toContain('nombre positif')->and($erreurs[10])->toContain('existe déjà')
+        ->and($erreurs[8])->toContain('inconnue')->and($erreurs[9])->toContain('nombre positif')->and($erreurs[10])->toContain('a déjà un budget')
         ->and($erreurs[11])->toContain('composante');
     refuse(fn () => $service->importer($import, $this->m->u['compta']), 'Corrigez les erreurs');
     expect(compteurs())->toBe($avant);
@@ -198,13 +200,52 @@ it('importe en une fois un fichier correct, avec ses totaux par source', functio
     refuse(fn () => $service->importer($import->fresh(), $this->m->u['compta']), 'Corrigez les erreurs');
 });
 
+it('cumule les lignes du fichier par activité et répartit par source une composante sans budget saisi (lot 3)', function () {
+    $ptba = $this->m->ptba();
+    $service = app(ImportPtbaService::class);
+    $rangs = rangsValides([
+        ['niveau' => 'Ligne budgétaire', 'code' => 'LJ', 'parent' => 'AI', 'libelle' => 'Seconde ligne', 'source' => 'ETAT', 'montant' => '1000000'],
+    ]);
+    unset($rangs[0]['budget']); // composante sans budget : cumul de ses activités, réparti par source
+    $import = $service->televerser($ptba, ecrireClasseur($rangs), $this->m->u['compta']);
+    expect($import->statut)->toBe('pret', json_encode($import->rapport['erreurs_globales'], JSON_UNESCAPED_UNICODE));
+    $service->importer($import, $this->m->u['compta']);
+
+    $ai = $this->m->noeud($ptba, 'AI');
+    $lignes = M\LigneBudgetaire::where('ptba_element_id', $ai->ptba_element_id)->get();
+    $parts = M\ComposanteFinancement::where('ptba_element_id', $this->m->noeud($ptba, 'CI')->ptba_element_id)->get()
+        ->mapWithKeys(fn ($p) => [$p->source->code => $p->montant])->sortKeys()->all();
+    expect($lignes)->toHaveCount(1)->and($lignes[0]->code)->toBe('AI')
+        ->and(M\LigneCout::where('ligne_budgetaire_id', $lignes[0]->id)->value('cout_prevu'))->toBe('5000000.50')
+        ->and($parts)->toBe(['BM' => '2500000.50', 'ETAT' => '2500000.00'])
+        ->and($this->m->noeud($ptba, 'CI')->budget)->toBe('5000000.50')
+        ->and($ptba->versionCourante()->financements()->get()->mapWithKeys(fn ($f) => [$f->source->code => $f->montant])->sortKeys()->all())
+        ->toBe(['BM' => '37500000.50', 'ETAT' => '42500000.00', 'PNUD' => '10000000.00', 'UE' => '15000000.00']);
+});
+
+it('relève la répartition d\'une composante existante quand l\'import lui ajoute une activité (lot 3)', function () {
+    $ptba = $this->m->ptba();
+    $u = $this->m->u['compta'];
+    app(StructurePtbaService::class)->recalculerFinancementComposante($this->m->noeud($ptba, 'C1'), $u);
+    $service = app(ImportPtbaService::class);
+    $import = $service->televerser($ptba, ecrireClasseur([
+        ['niveau' => 'Activité', 'code' => 'AX', 'parent' => 'C1', 'libelle' => 'Activité ajoutée'],
+        ['niveau' => 'Ligne budgétaire', 'code' => 'LX', 'parent' => 'AX', 'libelle' => 'Ligne', 'source' => 'ETAT', 'montant' => '1000000'],
+    ]), $u);
+    expect($import->statut)->toBe('pret', json_encode($import->rapport['erreurs_globales'], JSON_UNESCAPED_UNICODE));
+    $service->importer($import, $u);
+    $c1 = $this->m->noeud($ptba, 'C1');
+    expect($c1->budget)->toBe('101000000.00')
+        ->and(M\ComposanteFinancement::where('ptba_element_id', $c1->ptba_element_id)->where('source_id', $this->m->sources['ETAT']->id)->value('montant'))->toBe('41000000.00');
+});
+
 it('annule tout l\'import si le PTBA a changé depuis la prévisualisation', function () {
     $ptba = $this->m->ptba();
     $u = $this->m->u['compta'];
     $service = app(ImportPtbaService::class);
     $import = $service->televerser($ptba, ecrireClasseur(rangsValides()), $u);
     // Entre-temps, le code CI est pris par une composante au budget trop petit.
-    app(StructurePtbaService::class)->ajouterElement($ptba->versionCourante(), \App\Enums\TypeElement::Composante, null, ['code' => 'CI', 'libelle' => 'Concurrente', 'budget' => '100'], $u);
+    app(StructurePtbaService::class)->ajouterElement($ptba->versionCourante(), TypeElement::Composante, null, ['code' => 'CI', 'libelle' => 'Concurrente', 'budget' => '100'], $u);
     $avant = compteurs();
     refuse(fn () => $service->importer($import, $u), 'a changé');
     expect(compteurs())->toBe($avant);
@@ -214,7 +255,7 @@ it('exporte un PTBA en Excel puis le réimporte à l\'identique dans un PTBA vid
     $ptba = $this->m->ptba('P-SRC', '120000000');
     $u = $this->m->u['compta'];
     $structure = app(StructurePtbaService::class);
-    $structure->ajouterElement($ptba->versionCourante(), \App\Enums\TypeElement::Composante, $this->m->noeud($ptba, 'C1')->ptba_element_id,
+    $structure->ajouterElement($ptba->versionCourante(), TypeElement::Composante, $this->m->noeud($ptba, 'C1')->ptba_element_id,
         ['code' => 'C1.1', 'libelle' => 'Sous-composante', 'budget' => '20000000'], $u);
     app(TdrService::class)->creer($ptba, $this->m->noeud($ptba, 'A1')->ptba_element_id, ['titre' => 'Mission', 'montant' => '7000000'], $u);
     $this->m->engagement($ptba, '3000000');
@@ -254,6 +295,6 @@ it('refuse l\'import sur un PTBA clôturé ou sans droit', function () {
     $ptba = $this->m->ptba();
     $service = app(ImportPtbaService::class);
     refuse(fn () => $service->televerser($ptba, ecrireClasseur(rangsValides()), $this->m->u['directeur']), 'pas le droit');
-    app(PtbaService::class)->changerStatut($ptba, \App\Enums\StatutPtba::Cloture, $this->m->u['compta']);
+    app(PtbaService::class)->changerStatut($ptba, StatutPtba::Cloture, $this->m->u['compta']);
     refuse(fn () => $service->televerser($ptba->fresh(), ecrireClasseur(rangsValides()), $this->m->u['compta']), 'PTBA en cours');
 });

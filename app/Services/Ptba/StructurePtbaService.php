@@ -3,15 +3,16 @@
 namespace App\Services\Ptba;
 
 use App\Enums\TypeElement;
+use App\Models\ComposanteFinancement;
 use App\Models\Credit;
 use App\Models\ElementVersion;
-use App\Models\Engagement;
 use App\Models\Indicateur;
 use App\Models\IndicateurCible;
 use App\Models\LigneBudgetaire;
 use App\Models\LigneCout;
 use App\Models\Marche;
 use App\Models\Programmation;
+use App\Models\ProgrammationFinanciere;
 use App\Models\Ptba;
 use App\Models\PtbaElement;
 use App\Models\PtbaFinancement;
@@ -27,13 +28,14 @@ use App\Support\RegleMetier;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Contenu d'un PTBA : composantes et activités, enveloppes, lignes et crédits, financements, résultats attendus.
+ * Contenu d'un PTBA : composantes et activités, enveloppes, budget des activités par source, répartition des composantes
+ * par source, financements, programmation financière, résultats attendus.
  * Le PTBA se saisit tant qu'il est en cours ; chaque écriture revérifie les plafonds dans la transaction.
  */
 class StructurePtbaService
 {
     public function __construct(private readonly CreditRepositoryInterface $credits, private readonly CoherencePtba $coherence,
-        private readonly EnveloppeComposante $enveloppes, private readonly ProjetService $projets) {}
+        private readonly EnveloppeComposante $enveloppes, private readonly ProjetService $projets, private readonly PlafondsParSource $plafonds) {}
 
     private const DETAILS = ['description', 'date_debut', 'date_fin', 'responsable_id', 'sans_cout', 'inscrit_pip', 'rubrique_pip_id'];
 
@@ -53,6 +55,7 @@ class StructurePtbaService
                 throw new RegleMetier($erreurs[0], $erreurs);
             }
             $this->enveloppes->exiger($v);
+            $this->plafonds->exiger($v);
             // Budget en vigueur d'un PTBA rattaché : le coût total du projet n'est jamais dépassé (verrou du projet après celui du PTBA).
             if ($ptba->projet_id && $v->id === $ptba->version_en_vigueur_id) {
                 $this->projets->exigerCoherence($ptba);
@@ -124,6 +127,9 @@ class StructurePtbaService
         $this->ecrire($noeud->version, $user, function ($v) use ($noeud, $d) {
             RegleMetier::si(ElementVersion::where('ptba_version_id', $v->id)->where('code', trim($d['code']))->where('id', '!=', $noeud->id)->exists(), 'Le code « '.$d['code'].' » est déjà utilisé.');
             $noeud->update($this->detailsElement($d, TypeElement::from($noeud->element->type)));
+            // La ligne budgétaire de l'activité porte son code et son libellé.
+            LigneBudgetaire::where('ptba_element_id', $noeud->ptba_element_id)->get()
+                ->each(fn ($l) => $l->update(['code' => $noeud->code, 'libelle' => $noeud->libelle]));
         });
     }
 
@@ -132,65 +138,88 @@ class StructurePtbaService
         $this->ecrire($noeud->version, $user, function ($v) use ($noeud) {
             $id = $noeud->ptba_element_id;
             RegleMetier::si(ElementVersion::where('ptba_version_id', $v->id)->where('parent_element_id', $id)->exists(), 'Retirez d\'abord les éléments qu\'il contient.');
-            $lignes = LigneBudgetaire::where('ptba_element_id', $id)->pluck('id');
-            RegleMetier::si(LigneCout::where('ptba_version_id', $v->id)->whereIn('ligne_budgetaire_id', $lignes)->exists(), 'Retirez d\'abord ses lignes budgétaires.');
             RegleMetier::si(Tdr::where('activite_element_id', $id)->where('statut', 'actif')->exists()
                 || Marche::where('activite_element_id', $id)->whereNotIn('statut', ['annule', 'resilie'])->exists(), 'Des TDR ou des marchés s\'appuient sur cette activité.');
             $indicateurs = Indicateur::where('ptba_element_id', $id)->pluck('id');
             Programmation::where('ptba_version_id', $v->id)->whereIn('indicateur_id', $indicateurs)->delete();
             IndicateurCible::where('ptba_version_id', $v->id)->whereIn('indicateur_id', $indicateurs)->delete();
+            $lignes = LigneBudgetaire::where('ptba_element_id', $id)->pluck('id');
+            Credit::where('ptba_version_id', $v->id)->whereIn('ligne_budgetaire_id', $lignes)->get()->each->delete();
+            LigneCout::where('ptba_version_id', $v->id)->whereIn('ligne_budgetaire_id', $lignes)->get()->each->delete();
+            ComposanteFinancement::where('ptba_version_id', $v->id)->where('ptba_element_id', $id)->get()->each->delete();
+            ProgrammationFinanciere::where('ptba_version_id', $v->id)->where('ptba_element_id', $id)->get()->each->delete();
             $noeud->delete();
         });
     }
 
-    /**
-     * Ligne budgétaire et ses crédits par source.
-     *
-     * @param  array{code: string, libelle: string, ptba_element_id: ?int, cout_prevu: string, credits: array<int, mixed>}  $d
-     */
-    public function enregistrerLigne(PtbaVersion $version, array $d, User $user, ?LigneBudgetaire $ligne = null): LigneBudgetaire
+    /** @return array<int, string> montants strictement positifs par source (les saisies vides ou nulles sont ignorées) */
+    private function parSource(array $saisies, string $libelle): array
     {
-        return $this->ecrire($version, $user, function ($v, $ptba) use ($d, $ligne) {
-            $cout = Argent::normaliser($d['cout_prevu']);
-            RegleMetier::si($cout === null || Argent::cmp($cout, 0) < 0, 'Le coût prévu doit être un montant positif.');
-            $credits = [];
-            foreach ($d['credits'] ?? [] as $sourceId => $montant) {
-                if (blank($montant)) {
-                    continue;
-                }
-                $m = Argent::normaliser($montant);
-                RegleMetier::si($m === null || Argent::cmp($m, 0) < 0, 'Montant de crédit invalide.');
-                if (Argent::positif($m)) {
-                    SourceFinancement::findOrFail($sourceId);
-                    $credits[(int) $sourceId] = $m;
-                }
+        $retenus = [];
+        foreach ($saisies as $sourceId => $montant) {
+            if (blank($montant)) {
+                continue;
             }
-            $total = Argent::somme($credits);
-            RegleMetier::si(Argent::superieur($total, $cout), 'Les financements ('.Argent::format($total).') dépassent le coût de la ligne ('.Argent::format($cout).').');
-            // Une ligne budgétaire se saisit sur une activité.
-            $noeud = empty($d['ptba_element_id']) ? null
-                : ElementVersion::with('element')->where('ptba_version_id', $v->id)->where('ptba_element_id', $d['ptba_element_id'])->firstOrFail();
-            RegleMetier::si($noeud?->element->type !== TypeElement::Activite->value, 'Le budget se saisit au niveau d\'une activité : choisissez l\'activité de la ligne.');
-            RegleMetier::si(LigneBudgetaire::where('ptba_id', $ptba->id)->where('code', trim($d['code']))->when($ligne, fn ($q) => $q->where('id', '!=', $ligne->id))->exists(),
-                'Le code de ligne « '.$d['code'].' » est déjà utilisé.');
+            $m = Argent::normaliser($montant);
+            RegleMetier::si($m === null || Argent::cmp($m, 0) < 0, $libelle.' : montant invalide.');
+            if (Argent::positif($m)) {
+                SourceFinancement::findOrFail($sourceId);
+                $retenus[(int) $sourceId] = $m;
+            }
+        }
 
-            $champs = ['code' => trim($d['code']), 'libelle' => trim($d['libelle'])];
-            if ($ligne) {
-                RegleMetier::si($ligne->ptba_id !== $ptba->id, 'Cette ligne n\'appartient pas à ce PTBA.');
-                RegleMetier::si($ligne->ptba_element_id !== $noeud->ptba_element_id && Engagement::where('ligne_budgetaire_id', $ligne->id)->exists(),
-                    'Cette ligne porte déjà des engagements : elle ne change plus d\'activité.');
-                $ligne->update($champs + ['ptba_element_id' => $noeud->ptba_element_id]);
-            } else {
-                $ligne = LigneBudgetaire::create($champs + [
-                    'ptba_id' => $ptba->id, 'exercice_id' => $ptba->exercice_id, 'ptba_element_id' => $noeud->ptba_element_id, 'statut' => 'active',
-                ]);
+        return $retenus;
+    }
+
+    private function activite(PtbaVersion $v, int $elementId): ElementVersion
+    {
+        $noeud = ElementVersion::with('element')->where('ptba_version_id', $v->id)->where('ptba_element_id', $elementId)->firstOrFail();
+        RegleMetier::si($noeud->element->type !== TypeElement::Activite->value, 'Le budget se saisit au niveau d\'une activité.');
+
+        return $noeud;
+    }
+
+    private function composante(PtbaVersion $v, int $elementId): ElementVersion
+    {
+        $noeud = ElementVersion::with('element')->where('ptba_version_id', $v->id)->where('ptba_element_id', $elementId)->firstOrFail();
+        RegleMetier::si($noeud->element->type !== TypeElement::Composante->value, 'Seule une composante se répartit par source.');
+
+        return $noeud;
+    }
+
+    /**
+     * Budget d'une activité : son coût et ses crédits par source. L'activité a une seule ligne budgétaire, tenue par le
+     * système (code et libellé de l'activité) ; elle sert de point d'appui à l'exécution. Un coût vide est la somme des
+     * crédits ; un budget nul et sans crédit retire le budget de la version.
+     *
+     * @param  array<int, mixed>  $credits  montant par source
+     */
+    public function definirBudgetActivite(ElementVersion $activite, mixed $cout, array $credits, User $user): ?LigneBudgetaire
+    {
+        return $this->ecrire($activite->version, $user, function ($v, $ptba) use ($activite, $cout, $credits) {
+            $noeud = $this->activite($v, $activite->ptba_element_id);
+            $retenus = $this->parSource($credits, 'Crédit');
+            $total = Argent::somme($retenus);
+            $budget = blank($cout) ? $total : Argent::normaliser($cout);
+            RegleMetier::si($budget === null || Argent::cmp($budget, 0) < 0, 'Le budget de l\'activité doit être un montant positif.');
+            RegleMetier::si(Argent::superieur($total, $budget), 'Les financements ('.Argent::format($total).') dépassent le budget de l\'activité ('.Argent::format($budget).').');
+            $ligne = LigneBudgetaire::where('ptba_element_id', $noeud->ptba_element_id)->first();
+            if (! Argent::positif($budget)) {
+                if ($ligne) {
+                    Credit::where('ptba_version_id', $v->id)->where('ligne_budgetaire_id', $ligne->id)->get()->each->delete();
+                    LigneCout::where('ptba_version_id', $v->id)->where('ligne_budgetaire_id', $ligne->id)->get()->each->delete();
+                }
+
+                return $ligne;
             }
-            $coutVersion = LigneCout::firstOrNew(['ptba_version_id' => $v->id, 'ligne_budgetaire_id' => $ligne->id]);
-            $coutVersion->fill(['cout_prevu' => $cout])->save();
-            Credit::where('ptba_version_id', $v->id)->where('ligne_budgetaire_id', $ligne->id)->whereNotIn('source_id', array_keys($credits))->get()->each->delete();
-            foreach ($credits as $sourceId => $montant) {
-                Credit::firstOrNew(['ptba_version_id' => $v->id, 'ligne_budgetaire_id' => $ligne->id, 'source_id' => $sourceId])
-                    ->fill(['montant' => $montant])->save();
+            $ligne ??= LigneBudgetaire::create([
+                'ptba_id' => $ptba->id, 'exercice_id' => $ptba->exercice_id, 'ptba_element_id' => $noeud->ptba_element_id,
+                'code' => $noeud->code, 'libelle' => $noeud->libelle, 'statut' => 'active',
+            ]);
+            LigneCout::firstOrNew(['ptba_version_id' => $v->id, 'ligne_budgetaire_id' => $ligne->id])->fill(['cout_prevu' => $budget])->save();
+            Credit::where('ptba_version_id', $v->id)->where('ligne_budgetaire_id', $ligne->id)->whereNotIn('source_id', array_keys($retenus))->get()->each->delete();
+            foreach ($retenus as $sourceId => $montant) {
+                Credit::firstOrNew(['ptba_version_id' => $v->id, 'ligne_budgetaire_id' => $ligne->id, 'source_id' => $sourceId])->fill(['montant' => $montant])->save();
                 $this->credits->position($ligne->id, $sourceId);
             }
 
@@ -198,11 +227,67 @@ class StructurePtbaService
         });
     }
 
-    public function retirerLigne(PtbaVersion $version, LigneBudgetaire $ligne, User $user): void
+    /**
+     * Répartition du budget d'une composante par source : son budget en devient la somme, et ses activités et
+     * sous-composantes ne dépassent pas, source par source, leur part. Une répartition vide la supprime.
+     *
+     * @param  array<int, mixed>  $parts  montant par source
+     */
+    public function definirFinancementComposante(ElementVersion $composante, array $parts, User $user): void
     {
-        $this->ecrire($version, $user, function ($v) use ($ligne) {
-            Credit::where('ptba_version_id', $v->id)->where('ligne_budgetaire_id', $ligne->id)->get()->each->delete();
-            LigneCout::where('ptba_version_id', $v->id)->where('ligne_budgetaire_id', $ligne->id)->get()->each->delete();
+        $this->ecrire($composante->version, $user, function ($v) use ($composante, $parts) {
+            $this->ecrireParts($v, $this->composante($v, $composante->ptba_element_id), $this->parSource($parts, 'Part'));
+        });
+    }
+
+    /** Répartition recalculée : cumul, source par source, des activités et sous-composantes de la composante. */
+    public function recalculerFinancementComposante(ElementVersion $composante, User $user): void
+    {
+        $this->ecrire($composante->version, $user, function ($v) use ($composante) {
+            $noeud = $this->composante($v, $composante->ptba_element_id);
+            $this->ecrireParts($v, $noeud, $this->plafonds->cumul($v, $noeud->ptba_element_id));
+        });
+    }
+
+    private function ecrireParts(PtbaVersion $v, ElementVersion $noeud, array $parts): void
+    {
+        ComposanteFinancement::where('ptba_version_id', $v->id)->where('ptba_element_id', $noeud->ptba_element_id)
+            ->whereNotIn('source_id', array_keys($parts))->get()->each->delete();
+        foreach ($parts as $sourceId => $montant) {
+            ComposanteFinancement::firstOrNew(['ptba_version_id' => $v->id, 'ptba_element_id' => $noeud->ptba_element_id, 'source_id' => $sourceId])
+                ->fill(['montant' => $montant])->save();
+        }
+        if ($parts) {
+            ElementVersion::findOrFail($noeud->id)->update(['budget' => Argent::somme($parts)]);
+        }
+    }
+
+    /**
+     * Programmation financière mensuelle d'une activité, indicative : la somme des mois ne dépasse pas son budget.
+     *
+     * @param  array<int, mixed>  $mois  montant par mois (1 à 12) ; vide ou nul : rien de programmé ce mois-là
+     */
+    public function programmerActivite(ElementVersion $activite, array $mois, User $user): void
+    {
+        $this->ecrire($activite->version, $user, function ($v) use ($activite, $mois) {
+            $noeud = $this->activite($v, $activite->ptba_element_id);
+            $montants = [];
+            foreach ($mois as $m => $saisie) {
+                if (blank($saisie)) {
+                    continue;
+                }
+                $x = Argent::normaliser($saisie);
+                RegleMetier::si($x === null || Argent::cmp($x, 0) < 0 || (int) $m < 1 || (int) $m > 12, 'Programmation : montant ou mois invalide.');
+                if (Argent::positif($x)) {
+                    $montants[(int) $m] = $x;
+                }
+            }
+            ProgrammationFinanciere::where('ptba_version_id', $v->id)->where('ptba_element_id', $noeud->ptba_element_id)
+                ->whereNotIn('mois', array_keys($montants))->get()->each->delete();
+            foreach ($montants as $m => $x) {
+                ProgrammationFinanciere::firstOrNew(['ptba_version_id' => $v->id, 'ptba_element_id' => $noeud->ptba_element_id, 'mois' => $m])
+                    ->fill(['montant' => $x])->save();
+            }
         });
     }
 
@@ -276,7 +361,8 @@ class StructurePtbaService
     /** Copie le contenu d'une version vers une autre version du même PTBA (identités conservées). */
     public function copier(PtbaVersion $source, PtbaVersion $cible): void
     {
-        foreach ([ElementVersion::class, LigneCout::class, Credit::class, PtbaFinancement::class, IndicateurCible::class, Programmation::class] as $classe) {
+        foreach ([ElementVersion::class, LigneCout::class, Credit::class, PtbaFinancement::class, ComposanteFinancement::class, ProgrammationFinanciere::class,
+            IndicateurCible::class, Programmation::class] as $classe) {
             $classe::where('ptba_version_id', $source->id)->get()->each(function ($m) use ($cible) {
                 $copie = $m->replicate(['version_cle']);
                 $copie->ptba_version_id = $cible->id;
@@ -331,6 +417,12 @@ class StructurePtbaService
         }
         foreach (PtbaFinancement::where('ptba_version_id', $source->id)->get() as $f) {
             PtbaFinancement::create(['ptba_version_id' => $cible->id, 'source_id' => $f->source_id, 'montant' => $f->montant]);
+        }
+        foreach (ComposanteFinancement::where('ptba_version_id', $source->id)->get() as $p) {
+            ComposanteFinancement::create(['ptba_version_id' => $cible->id, 'ptba_element_id' => $elements[$p->ptba_element_id], 'source_id' => $p->source_id, 'montant' => $p->montant]);
+        }
+        foreach (ProgrammationFinanciere::where('ptba_version_id', $source->id)->get() as $p) {
+            ProgrammationFinanciere::create(['ptba_version_id' => $cible->id, 'ptba_element_id' => $elements[$p->ptba_element_id], 'mois' => $p->mois, 'montant' => $p->montant]);
         }
         foreach (IndicateurCible::with('indicateur')->where('ptba_version_id', $source->id)->get() as $c) {
             $i = $c->indicateur;

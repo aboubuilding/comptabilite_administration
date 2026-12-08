@@ -30,6 +30,7 @@ use App\Services\LigneHorsService;
 use App\Services\MarcheService;
 use App\Services\OrganisationService;
 use App\Services\PieceJointeService;
+use App\Services\ProjetService;
 use App\Services\Ptba\PtbaService;
 use App\Services\Ptba\StructurePtbaService;
 use App\Services\Ptba\SuiviPhysiqueService;
@@ -158,7 +159,9 @@ class DemoSeeder extends Seeder
         // ---------- PTBA de référence : 100 000 000 FCFA, budget initial figé ----------
         $ptbas = app(PtbaService::class);
         $structure = app(StructurePtbaService::class);
-        [$principal, $c2] = $this->ptbaReference($ex[2026], $dir['DPSE'], 'PTBA-DPSE-2026', $pip->id);
+        $projet = app(ProjetService::class)->enregistrer(['code' => 'PIP-RCI', 'intitule' => 'Renforcement des capacités institutionnelles (DÉMO)',
+            'rubrique_pip_id' => $pip->id, 'direction_id' => $dir['DPSE']->id, 'date_debut' => '2025-01-01', 'date_fin' => '2027-12-31', 'cout_total' => '250000000'], $this->par('comptable'));
+        [$principal, $c2] = $this->ptbaReference($ex[2026], $dir['DPSE'], 'PTBA-DPSE-2026', $pip->id, $projet->id);
         $ptbas->figerBudgetInitial($principal, $this->par('comptable'));
 
         // Mobilisations
@@ -167,12 +170,13 @@ class DemoSeeder extends Seeder
             $mobilisations->creer(['source_id' => $this->src[$code]->id, 'ptba_id' => $principal->id, 'montant' => $montant, 'date_mobilisation' => $date, 'justificatif' => "Avis de crédit DÉMO $code"], $this->par('comptable'));
         }
 
+        // Ligne budgétaire d'une activité : tenue par le système, elle porte le code de l'activité.
         $ligne = fn (string $code) => LigneBudgetaire::where('ptba_id', $principal->id)->where('code', $code)->firstOrFail();
 
         // ---------- Marché lié à une activité ----------
         $marches = app(MarcheService::class);
         $marche = $marches->enregistrer(['objet' => 'Formation des cadres en gestion axée sur les résultats (DÉMO)', 'type' => 'marche', 'mode_passation' => 'Demande de cotation',
-            'exercice_id' => $ex[2026]->id, 'fournisseur_id' => $fournisseurs['F001']->id, 'ligne_budgetaire_id' => $ligne('L1.1')->id, 'montant' => '18000000',
+            'exercice_id' => $ex[2026]->id, 'fournisseur_id' => $fournisseurs['F001']->id, 'ligne_budgetaire_id' => $ligne('A1.1')->id, 'montant' => '18000000',
             'date_signature' => '2026-02-20', 'date_debut' => '2026-03-01', 'date_fin' => '2026-10-31'], $this->par('comptable'));
         foreach ([[1, '2026-01-12'], [2, '2026-02-02'], [3, '2026-02-18'], [4, '2026-03-02']] as [$n, $date]) {
             $marches->etape($marche, ['date_etape' => $date, 'reference' => "PV-DEMO-$n"], $this->par('comptable'));
@@ -186,8 +190,8 @@ class DemoSeeder extends Seeder
 
         // ---------- TDR des activités ----------
         $tdrs = app(TdrService::class);
-        $tdr = function (string $codeLigne, string $titre, string $montant, string $debut, string $fin) use ($tdrs, $ligne, $principal) {
-            $t = $tdrs->creer($principal, $ligne($codeLigne)->ptba_element_id, [
+        $tdr = function (string $activite, string $titre, string $montant, string $debut, string $fin) use ($tdrs, $ligne, $principal) {
+            $t = $tdrs->creer($principal, $ligne($activite)->ptba_element_id, [
                 'titre' => "$titre (DÉMO)", 'montant' => $montant, 'date_debut' => $debut, 'date_fin' => $fin, 'responsable_id' => $this->u['comptable']->id,
                 'contexte' => "Contexte de démonstration : $titre.", 'objectifs' => "Réaliser la mission « $titre » dans les délais prévus.",
                 'resultats_attendus' => 'Livrables remis (DÉMO).', 'methodologie' => 'Préparation, mise en œuvre, restitution (DÉMO).',
@@ -196,11 +200,11 @@ class DemoSeeder extends Seeder
 
             return $t;
         };
-        $tdrCentre = $tdr('L1.2', 'Équipement du centre de formation', '16000000', '2026-04-01', '2026-09-30');
-        $tdrEtude = $tdr('L2.1', 'Étude diagnostique institutionnelle', '12000000', '2026-05-15', '2026-10-31');
-        $tdrAteliers = $tdr('L2.2', 'Ateliers de restitution régionaux', '8000000', '2026-07-01', '2026-12-20');
-        $tdr('L1.1', 'Évaluation des acquis des formations', '2000000', '2026-11-01', '2026-12-15');
-        $abandonne = $tdr('L2.2', 'Atelier national (version abandonnée)', '3000000', '2026-06-01', '2026-06-30');
+        $tdrCentre = $tdr('A1.2', 'Équipement du centre de formation', '16000000', '2026-04-01', '2026-09-30');
+        $tdrEtude = $tdr('A2.1', 'Étude diagnostique institutionnelle', '12000000', '2026-05-15', '2026-10-31');
+        $tdrAteliers = $tdr('A2.2', 'Ateliers de restitution régionaux', '8000000', '2026-07-01', '2026-12-20');
+        $tdr('A1.1', 'Évaluation des acquis des formations', '2000000', '2026-11-01', '2026-12-15');
+        $abandonne = $tdr('A2.2', 'Atelier national (version abandonnée)', '3000000', '2026-06-01', '2026-06-30');
         $tdrs->annuler($abandonne, 'Remplacé par les ateliers régionaux (DÉMO)', $this->par('comptable'));
 
         // ---------- Chaîne de la dépense ----------
@@ -208,21 +212,21 @@ class DemoSeeder extends Seeder
         $mdt = app(MandatementService::class);
         $pai = app(DecaissementService::class);
 
-        $engager = function (string $codeLigne, string $source, string $montant, string $date, string $objet, string $fournisseur, array $extra = []) use ($eng, $ligne, $fournisseurs) {
-            $e = $eng->creer($extra + ['ligne_budgetaire_id' => $ligne($codeLigne)->id, 'source_id' => $this->src[$source]->id, 'montant' => $montant, 'date_engagement' => $date,
+        $engager = function (string $activite, string $source, string $montant, string $date, string $objet, string $fournisseur, array $extra = []) use ($eng, $ligne, $fournisseurs) {
+            $e = $eng->creer($extra + ['ligne_budgetaire_id' => $ligne($activite)->id, 'source_id' => $this->src[$source]->id, 'montant' => $montant, 'date_engagement' => $date,
                 'objet' => "$objet (DÉMO)", 'fournisseur_id' => $fournisseurs[$fournisseur]->id], $this->par('comptable'));
             $this->piece($e, 'justificatif', $this->u['comptable']);
 
             return $e;
         };
-        $e1 = $engager('L1.1', 'ETAT', '9000000', '2026-03-05', 'Première tranche de formation', 'F001', ['marche_id' => $marche->id]);
-        $e2 = $engager('L1.1', 'BM', '8000000', '2026-04-10', 'Deuxième tranche de formation', 'F001', ['marche_id' => $marche->id]);
-        $e3 = $engager('L1.2', 'BM', '12000000', '2026-04-22', 'Équipements pédagogiques', 'F002', ['tdr_id' => $tdrCentre->id]);
-        $e4 = $engager('L2.1', 'UE', '7000000', '2026-06-08', 'Étude diagnostique', 'F004', ['tdr_id' => $tdrEtude->id]);
-        $engager('L2.2', 'ETAT', '4500000', '2026-07-14', 'Ateliers de restitution', 'F004', ['tdr_id' => $tdrAteliers->id]);
-        $engager('L1.2', 'ETAT', '3000000', '2026-11-12', 'Mobilier de salle', 'F002', ['tdr_id' => $tdrCentre->id]);
-        $engager('L2.1', 'PNUD', '2500000', '2026-11-18', 'Appui technique', 'F003', ['tdr_id' => $tdrEtude->id]);
-        $errone = $engager('L2.2', 'BM', '1000000', '2026-11-20', 'Reprographie saisie en double', 'F002');
+        $e1 = $engager('A1.1', 'ETAT', '9000000', '2026-03-05', 'Première tranche de formation', 'F001', ['marche_id' => $marche->id]);
+        $e2 = $engager('A1.1', 'BM', '8000000', '2026-04-10', 'Deuxième tranche de formation', 'F001', ['marche_id' => $marche->id]);
+        $e3 = $engager('A1.2', 'BM', '12000000', '2026-04-22', 'Équipements pédagogiques', 'F002', ['tdr_id' => $tdrCentre->id]);
+        $e4 = $engager('A2.1', 'UE', '7000000', '2026-06-08', 'Étude diagnostique', 'F004', ['tdr_id' => $tdrEtude->id]);
+        $engager('A2.2', 'ETAT', '4500000', '2026-07-14', 'Ateliers de restitution', 'F004', ['tdr_id' => $tdrAteliers->id]);
+        $engager('A1.2', 'ETAT', '3000000', '2026-11-12', 'Mobilier de salle', 'F002', ['tdr_id' => $tdrCentre->id]);
+        $engager('A2.1', 'PNUD', '2500000', '2026-11-18', 'Appui technique', 'F003', ['tdr_id' => $tdrEtude->id]);
+        $errone = $engager('A2.2', 'BM', '1000000', '2026-11-20', 'Reprographie saisie en double', 'F002');
         $eng->annuler($errone, $this->par('comptable'), 'Saisie en double (DÉMO)');
 
         $mandater = function ($e, string $montant, string $date, array $extra = []) use ($mdt) {
@@ -265,9 +269,8 @@ class DemoSeeder extends Seeder
         $structure->definirBudgetComposante($noeudC2, '37000000', $this->par('comptable'));
         $a23 = $structure->ajouterElement($courante, TypeElement::Activite, $c2, ['code' => 'A2.3', 'libelle' => 'Mener une mission de suivi (DÉMO)',
             'date_debut' => '2026-10-01', 'date_fin' => '2026-12-15', 'responsable_id' => $this->u['comptable']->id], $this->u['comptable']);
-        $structure->enregistrerLigne($courante, ['code' => 'L2.3', 'libelle' => 'Frais de mission (DÉMO)', 'ptba_element_id' => $a23->ptba_element_id, 'cout_prevu' => '2000000',
-            'credits' => [$this->src['ETAT']->id => '2000000']], $this->u['comptable']);
         $structure->definirBudget($courante, '102000000', [$this->src['ETAT']->id => '42000000', $this->src['BM']->id => '35000000', $this->src['UE']->id => '15000000', $this->src['PNUD']->id => '10000000'], $this->u['comptable']);
+        $structure->definirBudgetActivite($a23, '2000000', [$this->src['ETAT']->id => '2000000'], $this->u['comptable']);
 
         // ---------- Autres PTBA ----------
         $this->ptbaAvecSousComposante($ex[2026], $dir['DSI']);
@@ -275,7 +278,7 @@ class DemoSeeder extends Seeder
         $incoherent = $this->ptbaSimple('PTBA-DAF-2026', 'Amélioration de la gestion financière (DÉMO, à vérifier)', $ex[2026], $dir['DAF'], '20000000');
         $structure->definirBudget($incoherent->versionCourante(), '25000000', [$this->src['ETAT']->id => '20000000'], $this->par('comptable'));
 
-        $ancien = $this->ptbaSimple('PTBA-DPSE-2025', 'Planification stratégique 2025 (DÉMO)', $ex[2025], $dir['DPSE'], '30000000');
+        $ancien = $this->ptbaSimple('PTBA-DPSE-2025', 'Planification stratégique 2025 (DÉMO)', $ex[2025], $dir['DPSE'], '30000000', $projet->id);
         $mobilisations->creer(['source_id' => $this->src['ETAT']->id, 'ptba_id' => $ancien->id, 'montant' => '30000000', 'date_mobilisation' => '2025-02-01', 'justificatif' => 'Arrêté DÉMO 2025'], $this->par('comptable'));
         $ancienneLigne = LigneBudgetaire::where('ptba_id', $ancien->id)->first();
         $ancienEng = $eng->creer(['ligne_budgetaire_id' => $ancienneLigne->id, 'source_id' => $this->src['ETAT']->id, 'montant' => '24000000', 'date_engagement' => '2025-03-10', 'objet' => 'Appui à la planification 2025 (DÉMO)', 'fournisseur_id' => $fournisseurs['F004']->id], $this->par('comptable'));
@@ -283,9 +286,9 @@ class DemoSeeder extends Seeder
         $ptbas->changerStatut($ancien->refresh(), StatutPtba::Cloture, $this->par('comptable'), 'Fin d\'exercice (DÉMO)');
         $ex[2025]->update(['statut' => 'cloture']);
 
-        // Import Excel contrôlé avec erreurs (le modèle vise des éléments déjà présents) : rien n'est écrit.
+        // Import Excel contrôlé avec erreurs (l'activité A1.1 du modèle a déjà un budget) : rien n'est écrit.
         $imports = app(ImportPtbaService::class);
-        $imports->televerser($incoherent, new UploadedFile($imports->modele('detaille'), 'import-DEMO.xlsx', null, null, true), $this->par('comptable'));
+        $imports->televerser($principal, new UploadedFile($imports->modele('detaille'), 'import-DEMO.xlsx', null, null, true), $this->par('comptable'));
 
         // ---------- Hors PTBA ----------
         $lignesHors = app(LigneHorsService::class);
@@ -304,12 +307,12 @@ class DemoSeeder extends Seeder
     }
 
     /** @return array{0: Ptba, 1: int} le PTBA et l'identifiant de sa composante C2 */
-    private function ptbaReference(Exercice $ex, Direction $dir, string $code, int $pipId): array
+    private function ptbaReference(Exercice $ex, Direction $dir, string $code, int $pipId, ?int $projetId = null): array
     {
         $ptbas = app(PtbaService::class);
         $s = app(StructurePtbaService::class);
         $u = $this->par('comptable');
-        $ptba = $ptbas->creer(['exercice_id' => $ex->id, 'direction_id' => $dir->id, 'responsable_id' => $u->id, 'code' => $code, 'intitule' => 'Renforcement des capacités institutionnelles (DÉMO)'], $u);
+        $ptba = $ptbas->creer(['exercice_id' => $ex->id, 'direction_id' => $dir->id, 'responsable_id' => $u->id, 'code' => $code, 'intitule' => 'Renforcement des capacités institutionnelles (DÉMO)', 'projet_id' => $projetId], $u);
         $v = $ptba->versionCourante();
         $c1 = $s->ajouterElement($v, TypeElement::Composante, null, ['code' => 'C1', 'libelle' => 'Développement des compétences (DÉMO)', 'budget' => '65000000'], $u);
         $c2 = $s->ajouterElement($v, TypeElement::Composante, null, ['code' => 'C2', 'libelle' => 'Études et pilotage (DÉMO)', 'budget' => '35000000'], $u);
@@ -322,16 +325,21 @@ class DemoSeeder extends Seeder
         $a22 = $activite($c2, 'A2.2', 'Organiser les ateliers de restitution', '2026-06-01', '2026-12-20');
 
         $src = fn (string $c) => $this->src[$c]->id;
+        // Budget de chaque activité par source, puis contributions annoncées au PTBA.
         foreach ([
-            ['L1.1', 'Honoraires et frais de formation', $a11, '35000000', ['ETAT' => '15000000', 'BM' => '15000000', 'PNUD' => '5000000']],
-            ['L1.2', 'Équipements pédagogiques et mobilier', $a12, '30000000', ['ETAT' => '10000000', 'BM' => '15000000', 'UE' => '5000000']],
-            ['L2.1', 'Études et prestations intellectuelles', $a21, '22000000', ['ETAT' => '7000000', 'UE' => '10000000', 'PNUD' => '5000000']],
-            ['L2.2', 'Ateliers et restitution', $a22, '13000000', ['ETAT' => '8000000', 'BM' => '5000000']],
-        ] as [$codeL, $lib, $element, $cout, $credits]) {
-            $s->enregistrerLigne($v, ['code' => $codeL, 'libelle' => "$lib (DÉMO)", 'ptba_element_id' => $element->ptba_element_id, 'cout_prevu' => $cout,
-                'credits' => collect($credits)->mapWithKeys(fn ($m, $c) => [$src($c) => $m])->all()], $u);
+            [$a11, '35000000', ['ETAT' => '15000000', 'BM' => '15000000', 'PNUD' => '5000000']],
+            [$a12, '30000000', ['ETAT' => '10000000', 'BM' => '15000000', 'UE' => '5000000']],
+            [$a21, '22000000', ['ETAT' => '7000000', 'UE' => '10000000', 'PNUD' => '5000000']],
+            [$a22, '13000000', ['ETAT' => '8000000', 'BM' => '5000000']],
+        ] as [$element, $cout, $credits]) {
+            $s->definirBudgetActivite($element, $cout, collect($credits)->mapWithKeys(fn ($m, $c) => [$src($c) => $m])->all(), $u);
         }
         $s->definirBudget($v, '100000000', [$src('ETAT') => '40000000', $src('BM') => '35000000', $src('UE') => '15000000', $src('PNUD') => '10000000'], $u);
+        // La composante C1 est répartie par source (cumul de ses activités) ; C2 reste en cumul simple.
+        $s->recalculerFinancementComposante($c1, $u);
+        // Programmation financière indicative des activités de C1.
+        $s->programmerActivite($a11, [3 => '8000000', 5 => '9000000', 7 => '9000000', 10 => '9000000'], $u);
+        $s->programmerActivite($a12, [4 => '10000000', 6 => '12000000', 9 => '8000000'], $u);
         // Résultats attendus de chaque activité.
         $s->enregistrerIndicateur($v, $a11->ptba_element_id, ['libelle' => 'Cadres formés (DÉMO)', 'unite' => 'personnes', 'cible' => '60'], [3 => '15', 6 => '15', 9 => '15', 11 => '15'], $u);
         $s->enregistrerIndicateur($v, $a12->ptba_element_id, ['libelle' => 'Salles équipées (DÉMO)', 'unite' => 'salles', 'cible' => '4'], [5 => '2', 8 => '2'], $u);
@@ -341,15 +349,15 @@ class DemoSeeder extends Seeder
         return [$ptba->refresh(), $c2->ptba_element_id];
     }
 
-    private function ptbaSimple(string $code, string $intitule, Exercice $ex, Direction $dir, string $budget)
+    private function ptbaSimple(string $code, string $intitule, Exercice $ex, Direction $dir, string $budget, ?int $projetId = null)
     {
         $s = app(StructurePtbaService::class);
         $u = $this->par('comptable');
-        $ptba = app(PtbaService::class)->creer(['exercice_id' => $ex->id, 'direction_id' => $dir->id, 'responsable_id' => $u->id, 'code' => $code, 'intitule' => $intitule], $u);
+        $ptba = app(PtbaService::class)->creer(['exercice_id' => $ex->id, 'direction_id' => $dir->id, 'responsable_id' => $u->id, 'code' => $code, 'intitule' => $intitule, 'projet_id' => $projetId], $u);
         $v = $ptba->versionCourante();
         $c = $s->ajouterElement($v, TypeElement::Composante, null, ['code' => 'C1', 'libelle' => 'Composante principale (DÉMO)', 'budget' => $budget], $u);
         $a = $s->ajouterElement($v, TypeElement::Activite, $c->ptba_element_id, ['code' => 'A1', 'libelle' => 'Activité principale (DÉMO)', 'responsable_id' => $u->id, 'date_debut' => $ex->annee.'-02-01', 'date_fin' => $ex->annee.'-11-30'], $u);
-        $s->enregistrerLigne($v, ['code' => 'L1', 'libelle' => 'Dépenses de l\'activité (DÉMO)', 'ptba_element_id' => $a->ptba_element_id, 'cout_prevu' => $budget, 'credits' => [$this->src['ETAT']->id => $budget]], $u);
+        $s->definirBudgetActivite($a, $budget, [$this->src['ETAT']->id => $budget], $u);
         $s->definirBudget($v, $budget, [$this->src['ETAT']->id => $budget], $u);
         $s->enregistrerIndicateur($v, $a->ptba_element_id, ['libelle' => 'Livrables produits (DÉMO)', 'unite' => 'livrables', 'cible' => '4'], [3 => '1', 6 => '1', 9 => '1', 11 => '1'], $u);
 
@@ -364,9 +372,9 @@ class DemoSeeder extends Seeder
         $v = $ptba->versionCourante();
         $c1 = $s->ajouterElement($v, TypeElement::Composante, null, ['code' => 'C1', 'libelle' => 'Infrastructures numériques (DÉMO)', 'budget' => '45000000'], $u);
         $sous = $s->ajouterElement($v, TypeElement::Composante, $c1->ptba_element_id, ['code' => 'C1.1', 'libelle' => 'Réseaux et sécurité (DÉMO)', 'budget' => '30000000'], $u);
-        foreach ([['A1.1.1', 'Déployer le réseau', $sous, 'L1', '28000000'], ['A1.2', 'Acquérir les serveurs', $c1, 'L2', '14000000']] as [$code, $lib, $parent, $codeLigne, $cout]) {
+        foreach ([['A1.1.1', 'Déployer le réseau', $sous, '28000000'], ['A1.2', 'Acquérir les serveurs', $c1, '14000000']] as [$code, $lib, $parent, $cout]) {
             $a = $s->ajouterElement($v, TypeElement::Activite, $parent->ptba_element_id, ['code' => $code, 'libelle' => "$lib (DÉMO)", 'responsable_id' => $u->id, 'date_debut' => '2026-03-01', 'date_fin' => '2026-12-10'], $u);
-            $s->enregistrerLigne($v, ['code' => $codeLigne, 'libelle' => "$lib (DÉMO)", 'ptba_element_id' => $a->ptba_element_id, 'cout_prevu' => $cout, 'credits' => [$this->src['ETAT']->id => $cout]], $u);
+            $s->definirBudgetActivite($a, $cout, [$this->src['ETAT']->id => $cout], $u);
         }
         $s->definirBudget($v, '42000000', [$this->src['ETAT']->id => '42000000'], $u);
     }

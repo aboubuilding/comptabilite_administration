@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Contracts\Dossier;
+use App\Enums\StatutPtba;
 use App\Models\Concerns\AvecPieces;
 use App\Support\Audit\Auditable;
 
@@ -42,6 +43,18 @@ class PtbaVersion extends Modele implements Dossier
         return $this->hasMany(PtbaFinancement::class);
     }
 
+    /** Répartition par source du budget des composantes. */
+    public function financementsComposantes()
+    {
+        return $this->hasMany(ComposanteFinancement::class);
+    }
+
+    /** Programmation financière mensuelle des activités. */
+    public function programmationsFinancieres()
+    {
+        return $this->hasMany(ProgrammationFinanciere::class);
+    }
+
     public function cibles()
     {
         return $this->hasMany(IndicateurCible::class);
@@ -54,7 +67,7 @@ class PtbaVersion extends Modele implements Dossier
 
     public function modifiable(): bool
     {
-        return $this->statut === 'en_vigueur' && $this->ptba->statut === \App\Enums\StatutPtba::EnCours;
+        return $this->statut === 'en_vigueur' && $this->ptba->statut === StatutPtba::EnCours;
     }
 
     public function directionDossier(): ?int

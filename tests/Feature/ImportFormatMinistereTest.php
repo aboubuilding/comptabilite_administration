@@ -86,10 +86,15 @@ it('reconnaît le format ministère et le traduit en composantes, activités, li
         ->and($a->description)->toContain('Plantations créées')->toContain('Responsables : MERF')->toContain('Structures impliquées : PNUD')
         ->and($this->m->noeud($ptba, 'A4.1.1')->date_fin->format('m-d'))->toBe('12-31');
 
-    // Une ligne par activité, un crédit par source non nulle.
-    $ligne = M\LigneBudgetaire::where('code', 'L2.1.2')->firstOrFail();
+    // Une ligne par activité (au code de l'activité), un crédit par source non nulle.
+    $ligne = M\LigneBudgetaire::where('code', 'A2.1.2')->firstOrFail();
     $credits = M\Credit::where('ligne_budgetaire_id', $ligne->id)->get()->mapWithKeys(fn ($c) => [$c->source->code => $c->montant])->sortKeys()->all();
     expect($credits)->toBe(['ETAT' => '250000000.00', 'PNUD' => '12000000.00']);
+
+    // Chaque composante est répartie par source : cumul de ses activités (lot 3).
+    $parts = M\ComposanteFinancement::where('ptba_element_id', $this->m->noeud($ptba, 'C2')->ptba_element_id)->get()
+        ->mapWithKeys(fn ($p) => [$p->source->code => $p->montant])->sortKeys()->all();
+    expect($parts)->toBe(['ETAT' => '250000000.00', 'PNUD' => '62000000.00']);
 
     // Un résultat attendu par indicateur, unités et cibles dans le même ordre.
     $resultats = M\Indicateur::where('ptba_id', $ptba->id)->orderBy('id')->get()->map(fn ($i) => [$i->libelle, $i->unite]);

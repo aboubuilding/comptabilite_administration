@@ -83,11 +83,12 @@ Route::middleware('auth')->group(function () {
             Route::post('ptbas/{ptba}/elements', [C\PtbaStructureController::class, 'ajouterElement'])->name('ptbas.elements.store');
             Route::put('ptbas/{ptba}/elements/{element}', [C\PtbaStructureController::class, 'modifierElement'])->name('ptbas.elements.update');
             Route::delete('ptbas/{ptba}/elements/{element}', [C\PtbaStructureController::class, 'retirerElement'])->name('ptbas.elements.destroy');
-            Route::get('ptbas/{ptba}/lignes-nouvelle', [C\PtbaStructureController::class, 'ligne'])->name('ptbas.lignes.create');
-            Route::get('ptbas/{ptba}/lignes/{ligne}', [C\PtbaStructureController::class, 'ligne'])->name('ptbas.lignes.edit');
-            Route::post('ptbas/{ptba}/lignes', [C\PtbaStructureController::class, 'enregistrerLigne'])->name('ptbas.lignes.store');
-            Route::put('ptbas/{ptba}/lignes/{ligne}', [C\PtbaStructureController::class, 'enregistrerLigne'])->name('ptbas.lignes.update');
-            Route::delete('ptbas/{ptba}/lignes/{ligne}', [C\PtbaStructureController::class, 'retirerLigne'])->name('ptbas.lignes.destroy');
+            /* Budget par source (lot 3) : activité, composante, programmation financière */
+            Route::put('ptbas/{ptba}/elements/{element}/budget-activite', [C\PtbaStructureController::class, 'enregistrerBudgetActivite'])->name('ptbas.activites.budget');
+            Route::get('ptbas/{ptba}/elements/{element}/programmation', [C\PtbaStructureController::class, 'programmation'])->name('ptbas.activites.programmation');
+            Route::put('ptbas/{ptba}/elements/{element}/programmation', [C\PtbaStructureController::class, 'enregistrerProgrammation'])->name('ptbas.activites.programmation.update');
+            Route::put('ptbas/{ptba}/elements/{element}/financement', [C\PtbaStructureController::class, 'enregistrerFinancementComposante'])->name('ptbas.composantes.financement');
+            Route::post('ptbas/{ptba}/elements/{element}/financement/recalculer', [C\PtbaStructureController::class, 'recalculerFinancementComposante'])->name('ptbas.composantes.financement.recalculer');
             Route::put('ptbas/{ptba}/budget', [C\PtbaStructureController::class, 'budget'])->name('ptbas.budget');
             Route::post('ptbas/{ptba}/elements/{element}/indicateurs', [C\PtbaStructureController::class, 'indicateur'])->name('ptbas.indicateurs.store');
             Route::put('ptbas/{ptba}/elements/{element}/indicateurs/{indicateur}', [C\PtbaStructureController::class, 'indicateur'])->name('ptbas.indicateurs.update');

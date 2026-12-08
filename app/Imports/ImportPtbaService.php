@@ -3,6 +3,7 @@
 namespace App\Imports;
 
 use App\Enums\TypeElement;
+use App\Models\ComposanteFinancement;
 use App\Models\ElementVersion;
 use App\Models\Import;
 use App\Models\ImportLigne;
@@ -30,6 +31,8 @@ use OpenSpout\Reader\XLSX\Reader;
  * Import d'un PTBA. Deux formats sont reconnus :
  * - détaillé (colonne « Niveau ») : composantes, activités, résultats attendus, lignes, TDR ; c'est le format de l'export ;
  * - ministère (modèle « ptba.xlsx ») : traduit en format détaillé par FormatMinistere.
+ * Les lignes budgétaires du fichier se cumulent par activité et par source : c'est le budget de l'activité (lot 3).
+ * Une composante sans budget saisi reçoit le cumul de ses activités, réparti par source.
  * Rien n'est écrit avant « Importer », et l'import est tout ou rien.
  */
 class ImportPtbaService
@@ -200,7 +203,9 @@ class ImportPtbaService
         $sources = SourceFinancement::where('actif', true)->get()->keyBy(fn ($s) => Str::upper($s->code));
         $utilisateurs = User::query()->deLOrganisation()->where('actif', true)->get()->keyBy(fn ($u) => Str::lower($u->email));
         $existants = ElementVersion::with('element')->where('ptba_version_id', $version->id)->get()->keyBy('code');
-        $lignesExistantes = LigneCout::with('ligne')->where('ptba_version_id', $version->id)->get()->map(fn ($c) => $c->ligne->code)->all();
+        // Activités déjà budgétées dans le PTBA : leur budget se modifie dans le PTBA, pas par un nouvel import.
+        $budgetees = LigneCout::with('ligne')->where('ptba_version_id', $version->id)->get()->pluck('ligne.ptba_element_id')->filter()
+            ->map(fn ($id) => $existants->firstWhere('ptba_element_id', $id)?->code)->filter()->all();
         $types = collect(self::NIVEAUX)->mapWithKeys(fn ($libelle, $type) => [self::cle($libelle) => $type]);
 
         $lignes = $import->lignes()->get();
@@ -288,8 +293,8 @@ class ImportPtbaService
                     if ($d['source'] !== '' && ! $sources->has(Str::upper($d['source']))) {
                         $erreurs[] = 'Source « '.$d['source'].' » inconnue ou inactive.';
                     }
-                    if (in_array($d['code'], $lignesExistantes, true)) {
-                        $erreurs[] = 'Doublon : la ligne « '.$d['code'].' » existe déjà dans le PTBA.';
+                    if (in_array($d['parent'], $budgetees, true)) {
+                        $erreurs[] = 'L\'activité « '.$d['parent'].' » a déjà un budget dans le PTBA : modifiez-le depuis sa fiche.';
                     }
                     $cle = $d['code'].'|'.Str::upper($d['source']);
                     if (isset($vus['financement'][$cle])) {
@@ -362,49 +367,138 @@ class ImportPtbaService
         });
     }
 
-    /** Écritures par les services métier. L'appelant fournit la transaction. */
+    /**
+     * Budget de chaque activité du fichier : ses lignes cumulées, coût et crédits par source.
+     *
+     * @return array<string, array{cout: string, credits: array<int, string>}> par code d'activité
+     */
+    private function budgetsParActivite($donnees): array
+    {
+        $sources = SourceFinancement::get()->mapWithKeys(fn ($s) => [Str::upper($s->code) => $s->id]);
+        $budgets = [];
+        foreach ($donnees->where('type', 'ligne')->groupBy('code') as $groupe) {
+            $activite = $groupe->first()['parent'];
+            $budgets[$activite] ??= ['cout' => '0.00', 'credits' => []];
+            $budgets[$activite]['cout'] = Argent::plus($budgets[$activite]['cout'], $groupe->first()['budget_n'] ?? Argent::somme($groupe->pluck('montant_n')));
+            foreach ($groupe as $l) {
+                $id = $sources[Str::upper($l['source'])];
+                $budgets[$activite]['credits'][$id] = Argent::plus($budgets[$activite]['credits'][$id] ?? '0', $l['montant_n']);
+            }
+        }
+
+        return $budgets;
+    }
+
+    /** Écritures par les services métier, du haut vers le bas pour que chaque plafond soit posé avant ce qu'il couvre. */
     private function ecrire(Import $import, User $user): void
     {
         $ptba = $import->ptba()->first();
         $version = $ptba->versionCourante();
         $d = $import->lignes()->get()->pluck('donnees');
-        $ids = ElementVersion::where('ptba_version_id', $version->id)->pluck('ptba_element_id', 'code')->all();
+        $noeuds = ElementVersion::where('ptba_version_id', $version->id)->get();
+        $ids = $noeuds->pluck('ptba_element_id', 'code')->all();
+        $budgets = $this->budgetsParActivite($d);
+        $ajouter = function (array &$total, array $credits) {
+            foreach ($credits as $source => $m) {
+                $total[$source] = Argent::plus($total[$source] ?? '0', $m);
+            }
+        };
 
-        // 1. Composantes, parentes d'abord, avec leur enveloppe (saisie ou calculée).
+        // 1. Budget du PTBA et contributions : l'existant plus le fichier.
+        if ($import->rapport['maj_budget']) {
+            $contributions = $version->credits()->get()->groupBy('source_id')->map(fn ($g) => Argent::somme($g->pluck('montant')))->all();
+            foreach ($budgets as $b) {
+                $ajouter($contributions, $b['credits']);
+            }
+            $total = Argent::plus(Argent::somme($version->couts()->pluck('cout_prevu')), Argent::somme(array_column($budgets, 'cout')));
+            $this->structure->definirBudget($version, $total, $contributions, $user);
+        }
+
+        // 2. Composantes, parentes d'abord, avec leur enveloppe (saisie ou calculée) et, si elle égale le cumul de
+        //    leurs activités, leur répartition par source.
         $composantes = $d->where('type', 'composante')->filter(fn ($c) => ! isset($ids[$c['code']]))->keyBy('code');
         $enveloppe = $this->enveloppesCalculees($d);
+        $repartir = function (string $code) use (&$repartir, $d, $budgets, $ajouter): array {
+            $parts = [];
+            foreach ($d->where('type', 'activite')->where('parent', $code) as $a) {
+                $ajouter($parts, $budgets[$a['code']]['credits'] ?? []);
+            }
+            foreach ($d->where('type', 'composante')->where('parent', $code) as $sous) {
+                $ajouter($parts, $repartir($sous['code']));
+            }
+
+            return array_filter($parts, fn ($m) => Argent::positif($m));
+        };
         while ($composantes->isNotEmpty()) {
             $prete = $composantes->first(fn ($c) => $c['parent'] === '' || isset($ids[$c['parent']]));
             RegleMetier::si($prete === null, 'Les composantes se référencent en boucle ou citent un parent absent.');
-            $ids[$prete['code']] = $this->structure->ajouterElement($version, TypeElement::Composante, $ids[$prete['parent']] ?? null,
-                ['code' => $prete['code'], 'libelle' => $prete['libelle'], 'budget' => $prete['budget_n'] ?? $enveloppe($prete['code'])], $user)->ptba_element_id;
+            $budget = $prete['budget_n'] ?? $enveloppe($prete['code']);
+            $noeud = $this->structure->ajouterElement($version, TypeElement::Composante, $ids[$prete['parent']] ?? null,
+                ['code' => $prete['code'], 'libelle' => $prete['libelle'], 'budget' => $budget], $user);
+            $parts = $repartir($prete['code']);
+            if ($parts && Argent::egal(Argent::somme($parts), $budget)) {
+                $this->structure->definirFinancementComposante($noeud, $parts, $user);
+            }
+            $ids[$prete['code']] = $noeud->ptba_element_id;
             $composantes->forget($prete['code']);
         }
-        // 2. Activités.
+
+        // 3. Composantes existantes déjà réparties : leur part s'accroît des nouvelles activités (budget mis à jour),
+        //    les plus hautes d'abord pour que chaque parent couvre déjà son enfant.
+        if ($import->rapport['maj_budget']) {
+            $parent = $noeuds->pluck('parent_element_id', 'ptba_element_id')->all();
+            $existantes = $noeuds->keyBy('ptba_element_id');
+            $hausses = [];
+            foreach ($d->where('type', 'activite') as $a) {
+                if (! isset($budgets[$a['code']])) {
+                    continue;
+                }
+                for ($code = $a['parent']; $code !== '' && $code !== null;) {
+                    $id = $ids[$code] ?? null;
+                    if ($id !== null && $existantes->has($id)) {
+                        $hausses[$id] ??= [];
+                        $ajouter($hausses[$id], $budgets[$a['code']]['credits']);
+                        $suivant = $parent[$id] ?? null;
+                        $code = $suivant ? $existantes[$suivant]->code : null;
+                    } else {
+                        $code = $d->where('type', 'composante')->firstWhere('code', $code)['parent'] ?? null;
+                    }
+                }
+            }
+            $profondeur = function (int $id) use ($parent) {
+                $n = 0;
+                for ($p = $parent[$id] ?? null; $p; $p = $parent[$p] ?? null) {
+                    $n++;
+                }
+
+                return $n;
+            };
+            uksort($hausses, fn ($a, $b) => $profondeur($a) <=> $profondeur($b));
+            foreach ($hausses as $id => $hausse) {
+                $parts = ComposanteFinancement::where('ptba_version_id', $version->id)->where('ptba_element_id', $id)->pluck('montant', 'source_id')
+                    ->map(fn ($m) => Argent::str((string) $m))->all();
+                if ($parts) {
+                    $ajouter($parts, $hausse);
+                    $this->structure->definirFinancementComposante($existantes[$id], $parts, $user);
+                }
+            }
+        }
+
+        // 4. Activités, puis leur budget par source.
         foreach ($d->where('type', 'activite') as $a) {
             $ids[$a['code']] ??= $this->structure->ajouterElement($version, TypeElement::Activite, $ids[$a['parent']] ?? null, [
                 'code' => $a['code'], 'libelle' => $a['libelle'], 'date_debut' => $a['debut_n'], 'date_fin' => $a['fin_n'], 'responsable_id' => $a['responsable_id'],
                 'description' => ($a['description'] ?? '') ?: null], $user)->ptba_element_id;
         }
-        // 3. Lignes budgétaires et crédits.
-        foreach ($d->where('type', 'ligne')->groupBy('code') as $code => $groupe) {
-            $credits = [];
-            foreach ($groupe as $l) {
-                $credits[SourceFinancement::whereRaw('UPPER(code) = ?', [Str::upper($l['source'])])->value('id')] = $l['montant_n'];
-            }
-            $this->structure->enregistrerLigne($version, ['code' => (string) $code, 'libelle' => $groupe->first()['libelle'], 'ptba_element_id' => $ids[$groupe->first()['parent']] ?? null,
-                'cout_prevu' => $groupe->first()['budget_n'] ?? Argent::somme($credits), 'credits' => $credits], $user);
+        foreach ($budgets as $code => $b) {
+            $noeud = ElementVersion::with('version')->where('ptba_version_id', $version->id)->where('ptba_element_id', $ids[$code] ?? 0)->firstOrFail();
+            $this->structure->definirBudgetActivite($noeud, $b['cout'], $b['credits'], $user);
         }
-        // 4. Résultats attendus.
+        // 5. Résultats attendus.
         foreach ($d->where('type', 'resultat') as $r) {
             $this->structure->enregistrerIndicateur($version, $ids[$r['parent']], ['libelle' => $r['libelle'], 'unite' => $r['unite'], 'cible' => $r['cible_n']], [], $user);
         }
-        if ($import->rapport['maj_budget']) {
-            $total = Argent::somme($version->couts()->pluck('cout_prevu'));
-            $contributions = $version->credits()->get()->groupBy('source_id')->map(fn ($g) => Argent::somme($g->pluck('montant')))->all();
-            $this->structure->definirBudget($version, $total, $contributions, $user);
-        }
-        // 5. TDR.
+        // 6. TDR.
         foreach ($d->where('type', 'tdr') as $t) {
             $this->tdrs->creer($ptba, $ids[$t['parent']], ['titre' => $t['libelle'], 'montant' => $t['budget_n'], 'date_debut' => $t['debut_n'], 'date_fin' => $t['fin_n'], 'responsable_id' => $t['responsable_id']], $user);
         }

@@ -49,19 +49,18 @@ test('composantes, activités, budgets plafonnés, résultats attendus, budget f
     await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
     await expect(page.getByTestId('niveau-E2E-C1').getByTestId('niveau-E2E-A1')).toBeVisible();
 
-    // 3. Budgétiser : l'activité ne dépasse pas le budget de la composante.
-    await action(page, 'Actions E2E-A1', 'Budgétiser (ligne et sources)');
-    await expect(page.getByLabel('Activité')).toHaveValue(/\d+/);
-    await page.getByLabel('Code').fill('E2E-L1');
-    await page.getByLabel('Libellé').fill('Ligne de test');
-    await page.getByLabel('Coût prévu (FCFA)').fill('12 000 000');
-    await page.getByLabel(/^ETAT — /).fill('12000000');
-    await page.getByRole('button', { name: 'Enregistrer la ligne' }).click();
-    await expect(page.getByTestId('erreur')).toContainText('Budget de la composante E2E-C1 dépassé');
-    await page.getByLabel('Coût prévu (FCFA)').fill('8 000 000');
-    await page.getByLabel(/^ETAT — /).fill('8000000');
-    await page.getByRole('button', { name: 'Enregistrer la ligne' }).click();
-    await succes(page, 'Ligne budgétaire enregistrée');
+    // 3. Budgétiser par source, dans la fenêtre de la fiche : l'activité ne dépasse pas le budget de la composante.
+    await action(page, 'Actions E2E-A1', 'Budgétiser par source');
+    fenetre = await fenetreOuverte(page);
+    await fenetre.getByLabel('Budget (FCFA)').fill('12 000 000');
+    await fenetre.getByLabel(/^ETAT — /).fill('12000000');
+    await fenetre.getByRole('button', { name: 'Enregistrer le budget' }).click();
+    await expect(fenetre.getByRole('alert').first()).toContainText('Budget de la composante E2E-C1 dépassé');
+    await fenetre.getByLabel('Budget (FCFA)').fill('8 000 000');
+    await fenetre.getByLabel(/^ETAT — /).fill('8000000');
+    await fenetre.getByRole('button', { name: 'Enregistrer le budget' }).click();
+    await succes(page, 'Budget de l\'activité E2E-A1 enregistré');
+    await expect(page.getByTestId('budget-sources-total')).toContainText('8 000 000');
     await page.goto(urlPtba);
     await expect(page.getByTestId('enveloppe-E2E-C1')).toContainText('2 000 000'); // reste à répartir
 
@@ -139,7 +138,7 @@ test('le budget initial figé répartit 100 000 000 FCFA en 40, 35, 15 et 10 %',
     const page = await profil(browser, 'directeur@demo.test');
     await page.goto('/ptbas');
     await page.getByRole('link', { name: 'PTBA-DPSE-2026', exact: true }).click();
-    await page.getByRole('link', { name: 'Financements et lignes' }).click();
+    await page.getByRole('link', { name: 'Financements par source' }).click();
     await expect(page.getByTestId('budget-total')).toContainText('102 000 000');
     const version = await page.getByLabel('Budget affiché').locator('option', { hasText: 'initial' }).getAttribute('value');
     await page.getByLabel('Budget affiché').selectOption(version!);
@@ -181,10 +180,10 @@ test('l\'import d\'un fichier erroné n\'écrit rien et détaille les erreurs', 
     const chemin = test.info().outputPath('modele.xlsx');
     await modele.saveAs(chemin);
     const fenetre = await ouvrir(page, 'Téléverser un fichier');
-    await choisirOption(page, 'PTBA destinataire', /PTBA-DAF-2026/);
+    await choisirOption(page, 'PTBA destinataire', /PTBA-DPSE-2026/);
     await fenetre.getByLabel('Classeur .xlsx (5 Mo)').setInputFiles(chemin);
     await fenetre.getByRole('button', { name: 'Contrôler le fichier' }).click();
-    await expect(page.getByTestId('previsualisation')).toContainText('Doublon');
+    await expect(page.getByTestId('previsualisation')).toContainText('a déjà un budget');
     await expect(page.getByRole('button', { name: 'Importer dans le PTBA' })).toHaveCount(0);
 });
 

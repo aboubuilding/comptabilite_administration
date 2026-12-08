@@ -7,6 +7,7 @@ use App\Http\Requests\PtbaRequest;
 use App\Imports\ModelePtbaExcel;
 use App\Models\Direction;
 use App\Models\Exercice;
+use App\Models\ProgrammationFinanciere;
 use App\Models\Projet;
 use App\Models\Ptba;
 use App\Models\PtbaVersion;
@@ -16,6 +17,7 @@ use App\Repositories\Interfaces\SituationRepositoryInterface;
 use App\Services\IndicateursService;
 use App\Services\Ptba\ArbreBudgetaire;
 use App\Services\Ptba\CoherencePtba;
+use App\Services\Ptba\PlafondsParSource;
 use App\Services\Ptba\PtbaService;
 use App\Services\Ptba\SuiviPhysiqueService;
 use App\Support\Argent;
@@ -114,8 +116,35 @@ class PtbaController extends Controller
         if ($onglet === 'plan') {
             $donnees['arbre'] = app(ArbreBudgetaire::class)->construire($ptba, $version, $lignes);
         }
+        if ($onglet === 'budget') {
+            $donnees['repartition'] = app(PlafondsParSource::class)->situation($version);
+            $donnees['niveaux'] = self::aplatir($donnees['repartition']['noeuds']);
+        }
+        if ($onglet === 'suivi') {
+            // Programmation financière comparée aux décaissements confirmés du mois, dans l'exercice du PTBA.
+            $donnees['programmationFinanciere'] = ProgrammationFinanciere::where('ptba_version_id', $version->id)->get()
+                ->groupBy('ptba_element_id')->map(fn ($g) => $g->pluck('montant', 'mois')->all());
+            $donnees['decaisseParMois'] = $situation->payeParElementEtMois(['ptba_id' => $ptba->id,
+                'date_du' => $ptba->exercice->date_debut->toDateString(), 'date_au' => $ptba->exercice->date_fin->toDateString()]);
+        }
 
         return view('ptbas.show', $donnees);
+    }
+
+    /** Éléments dans l'ordre de l'arbre (parents avant enfants), avec leur profondeur. */
+    private static function aplatir($noeuds): array
+    {
+        $parParent = $noeuds->sortBy([['ordre', 'asc'], ['code', 'asc']])->groupBy(fn ($n) => $n->parent_element_id ?? 0);
+        $liste = [];
+        $parcourir = function (int $parent, int $profondeur) use (&$parcourir, &$liste, $parParent) {
+            foreach ($parParent->get($parent, []) as $n) {
+                $liste[] = ['noeud' => $n, 'profondeur' => $profondeur];
+                $parcourir($n->ptba_element_id, $profondeur + 1);
+            }
+        };
+        $parcourir(0, 0);
+
+        return $liste;
     }
 
     public function excel(Request $request, Ptba $ptba, ModelePtbaExcel $classeur)

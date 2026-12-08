@@ -61,7 +61,7 @@ class CoherencePtba
                     return false;
                 });
                 if ($portees->isEmpty()) {
-                    $erreurs[] = "Activité {$a->code} : aucune ligne budgétaire (ou cochez « sans coût »).";
+                    $erreurs[] = "Activité {$a->code} : non budgétée (ou cochez « sans coût »).";
                 }
             }
         }
@@ -75,7 +75,7 @@ class CoherencePtba
             $erreurs[] = 'Le budget total doit être strictement positif.';
         }
         if (! Argent::egal($totalCouts, $budget)) {
-            $erreurs[] = 'Le coût des lignes ('.Argent::format($totalCouts).') diffère du budget total ('.Argent::format($budget).').';
+            $erreurs[] = 'Le budget des activités ('.Argent::format($totalCouts).') diffère du budget total ('.Argent::format($budget).').';
         }
         if (Argent::superieur($totalAnnonce, $budget)) {
             $erreurs[] = 'Les contributions ('.Argent::format($totalAnnonce).') dépassent le budget total.';
@@ -88,11 +88,11 @@ class CoherencePtba
             $reparti = Argent::somme($credits->where('source_id', $sourceId)->pluck('montant'));
             if (! Argent::egal($annonce, $reparti)) {
                 $erreurs[] = 'Source '.($sources[$sourceId] ?? $sourceId).' : contribution annoncée '.Argent::format($annonce).' mais '
-                    .Argent::format($reparti).' répartis sur les lignes.';
+                    .Argent::format($reparti).' répartis sur les activités.';
             }
         }
         if (! $ptba->financement_partiel_autorise && ! Argent::egal($totalCredits, $totalCouts)) {
-            $erreurs[] = 'Certaines lignes ne sont pas entièrement financées (financement partiel non autorisé).';
+            $erreurs[] = 'Certaines activités ne sont pas entièrement financées (financement partiel non autorisé).';
         }
 
         foreach (IndicateurCible::with('indicateur')->where('ptba_version_id', $version->id)->get() as $cible) {

@@ -1,7 +1,7 @@
 import { aujourdhui, choisirOption, expect, joindre, ouvrir, profil, succes, test } from './outils';
 import type { Page } from '@playwright/test';
 
-const LIGNE = /PTBA-DPSE-2026 · L1\.1 .* — ETAT /;
+const LIGNE = /PTBA-DPSE-2026 · A1\.1 .* — ETAT /;
 
 async function saisirEngagement(page: Page, montant: string, objet: string): Promise<void> {
     await page.goto('/engagements/creer');

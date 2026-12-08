@@ -2,7 +2,7 @@
 
 ## Refonte demandée le 2026-12-08 (circuits, événements, projets PIP)
 Source : prompt de l'utilisateur du 2026-12-08 (rôle, contraintes, 18 règles métier, lots 0 à 12).
-Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Lots 1 et 2 validés.
+Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Lots 1 et 2 validés ; lot 3 livré, à valider.
 Six points contredisent des décisions validées (audit §2, état **C**) : validation, niveau Résultat, statuts du PTBA,
 accès de l'administrateur général, séparation des tâches, jQuery et AJAX.
 
@@ -25,7 +25,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 0 | Corrections de sécurité urgentes | aucune faille critique relevée ; Policies et FormRequests proposées au lot 1 |
 | 1 | Organisations, utilisateurs, permissions, isolation, audit | validé le 2026-12-08 (« continuer ») ; branche `lot-1-acces-audit` |
 | 2 | Exercices et projets PIP | validé le 2026-12-08 (« ok je valide ») ; branche `lot-2-projets` |
-| 3 | PTBA, sources de financement, programmation mensuelle | à faire |
+| 3 | PTBA, sources de financement, programmation mensuelle | livré le 2026-12-08, à valider ; branche `lot-3-financements` |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | à faire |
 | 5 | Circuits paramétrables et versionnés | à faire |
 | 6 | Événements d'exécution, pièces, annulations | à faire |
@@ -81,7 +81,41 @@ complète, mise à jour de ce fichier.
   projets dans le jeu de démonstration ni dans les états imprimables (lot 12).
 - Vérifié : Pest 109/109 ; Playwright 17/17.
 
-**Prochaine action :** accord de l'utilisateur sur le plan du lot 3.
+### Lot 3 (2026-12-08) : financement par source et programmation financière
+- Décisions de l'utilisateur : l'**activité** devient l'unité budgétaire (Q1) ; les données existantes peuvent être
+  effacées pour repartir sur cette cohérence (« supprimer les données de tests et recréer de nouvelles données ») ;
+  à l'import, la répartition par source d'une composante = cumul de ses activités, modifiable ensuite (Q2) ; baisser
+  la part d'une source sous ce que ses activités utilisent est **bloqué** (« on garde le A »).
+- Ligne technique : chaque activité budgétée porte **une** ligne budgétaire tenue par le système (code et libellé
+  de l'activité, index unique organisation + élément). Les engagements, TDR et marchés s'y rattachent comme avant ;
+  l'écran des lignes et ses routes sont retirés. Les lignes restent pour le hors-PTBA ; leur retrait complet est
+  prévu au lot 6 (événements d'exécution).
+- Migration additive `financement_par_source` : tables `composante_financements` (version, composante, source,
+  montant) et `programmations_financieres` (version, activité, mois 1 à 12, montant), `DECIMAL(18,2)`, contraintes
+  CHECK, copiées dans les versions figées et à la duplication. Elle refuse de s'appliquer si une activité a déjà
+  plusieurs lignes (base à réinitialiser).
+- Plafonds (`PlafondsParSource`, contrôlés à chaque écriture du budget, import compris) : répartition d'une
+  composante = son budget ; par source, activités et sous-composantes ≤ part de la composante ; somme des
+  composantes par source ≤ contribution annoncée au PTBA ; budget des activités ≤ budget total ; programmation
+  financière d'une activité ≤ son budget.
+- Écrans (fiche d'un élément, fenêtres modales AJAX) : activité « Budgétiser par source » (budget + crédits par
+  source, disponible de la composante affiché) et « Programmation financière » (page, 12 mois en deux semestres) ;
+  composante « Répartir par source » et « Recalculer depuis les activités ». Carte « Budget et exécution par source »
+  (budget, engagé, décaissé par source). Onglet « Financements par source » : tableau à chaque niveau. Onglet
+  « Suivi » : programmé et décaissé par mois et par activité.
+- Import : une activité déjà budgétée dans le PTBA est refusée (« a déjà un budget ») ; les nouvelles composantes
+  reçoivent la répartition cumulée de leurs activités ; une répartition existante est relevée des nouveaux crédits.
+- Démonstration : `DemoSeeder` réécrit (budgets par activité, projet `PIP-RCI`, répartition de C1, programmation de
+  A1.1 et A1.2 ; l'import « avec erreurs » vise le PTBA principal). Base de travail réinitialisée
+  (`migrate:fresh --seed`) avec l'accord de l'utilisateur.
+- Tests : `tests/Feature/FinancementSourceTest.php` (7), cas ajoutés dans `HorsPtbaRapportsImportTest`,
+  `ImportFormatMinistereTest`, `PagesEtIsolationTest` ; scénario E2E `e2e/06-financement-source.spec.ts` ; scénarios
+  02, 03 et 04 adaptés aux codes d'activité.
+- Restes : import et export de la programmation financière (lot 4) ; devises (lot 6) ; l'exécution par source
+  respecte les crédits de l'activité, la part de la composante n'est contrôlée qu'à la budgétisation.
+- Vérifié : Pest 118/118 ; Playwright 18/18.
+
+**Prochaine action :** validation du lot 3 par l'utilisateur, puis plan du lot 4.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.

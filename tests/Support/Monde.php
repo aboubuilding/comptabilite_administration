@@ -103,7 +103,8 @@ class Monde
 
     /**
      * PTBA de l'exemple du cahier des charges : 100 000 000 = État 40 + BM 35 + UE 15 + PNUD 10 millions.
-     * Composante C1 (enveloppe 100 M), activités A1 (ligne L1 = 60 M) et A2 (ligne L2 = 40 M).
+     * Composante C1 (enveloppe 100 M), activités A1 (60 M : État 25, BM 35) et A2 (40 M : État 15, UE 15, PNUD 10).
+     * Chaque activité a sa ligne budgétaire, tenue par le système, au code de l'activité.
      */
     public function ptba(string $code = 'PTBA-1', string $enveloppe = '100000000'): Ptba
     {
@@ -118,10 +119,8 @@ class Monde
         $a1 = $s->ajouterElement($v, TypeElement::Activite, $composante->ptba_element_id, ['code' => 'A1', 'libelle' => 'Activité 1'] + $periode, $u);
         $a2 = $s->ajouterElement($v, TypeElement::Activite, $composante->ptba_element_id, ['code' => 'A2', 'libelle' => 'Activité 2'] + $periode, $u);
         $id = fn (string $c) => $this->sources[$c]->id;
-        $s->enregistrerLigne($v, ['code' => 'L1', 'libelle' => 'Ligne 1', 'ptba_element_id' => $a1->ptba_element_id, 'cout_prevu' => '60000000',
-            'credits' => [$id('ETAT') => '25000000', $id('BM') => '35000000']], $u);
-        $s->enregistrerLigne($v, ['code' => 'L2', 'libelle' => 'Ligne 2', 'ptba_element_id' => $a2->ptba_element_id, 'cout_prevu' => '40000000',
-            'credits' => [$id('ETAT') => '15000000', $id('UE') => '15000000', $id('PNUD') => '10000000']], $u);
+        $s->definirBudgetActivite($a1, '60000000', [$id('ETAT') => '25000000', $id('BM') => '35000000'], $u);
+        $s->definirBudgetActivite($a2, '40000000', [$id('ETAT') => '15000000', $id('UE') => '15000000', $id('PNUD') => '10000000'], $u);
         $s->definirBudget($v, '100000000', [$id('ETAT') => '40000000', $id('BM') => '35000000', $id('UE') => '15000000', $id('PNUD') => '10000000'], $u);
         $s->enregistrerIndicateur($v, $a1->ptba_element_id, ['libelle' => 'Personnes formées', 'unite' => 'personnes', 'cible' => '100'], [3 => '50', 6 => '50'], $u);
 
@@ -134,9 +133,10 @@ class Monde
         return ElementVersion::with(['element', 'version'])->where('ptba_version_id', $ptba->version_en_vigueur_id)->where('code', $code)->firstOrFail();
     }
 
-    public function ligne(Ptba $ptba, string $code = 'L1'): LigneBudgetaire
+    /** Ligne budgétaire d'une activité (elle porte le code de l'activité). */
+    public function ligne(Ptba $ptba, string $activite = 'A1'): LigneBudgetaire
     {
-        return LigneBudgetaire::where('ptba_id', $ptba->id)->where('code', $code)->firstOrFail();
+        return LigneBudgetaire::where('ptba_id', $ptba->id)->where('code', $activite)->firstOrFail();
     }
 
     public function engagement(Ptba $ptba, string $montant, array $extra = [])

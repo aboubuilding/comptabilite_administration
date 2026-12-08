@@ -30,3 +30,34 @@
         </tbody>
     </table>
 </x-carte>
+@php
+    $activitesFin = $noeuds->filter(fn ($n) => $n->element->type === 'activite')->sortBy('code');
+    $totalMois = fn (array $series, int $m) => \App\Support\Argent::somme(collect($series)->map(fn ($s) => $s[$m] ?? '0'));
+@endphp
+<x-carte titre="Programmation financière — programmé / décaissé" :corps="false">
+    <p class="small text-muted px-3 pt-2 mb-1">Programmation indicative de chaque activité, comparée aux décaissements confirmés du mois. Saisie : menu « Actions » de l'activité → « Programmation financière ».</p>
+    <table class="table table-sm small" data-testid="programmation-financiere">
+        <thead><tr><th>Activité</th>@foreach (\App\Support\Mois::COURTS as $m)<th class="montant">{{ $m }}</th>@endforeach<th class="montant">Année</th><th class="montant">Taux</th></tr></thead>
+        <tbody>
+        @forelse ($activitesFin as $a)
+            @php
+                $id = $a->ptba_element_id;
+                $prog = $programmationFinanciere[$id] ?? [];
+                $dec = $decaisseParMois[$id] ?? [];
+                $totalProg = \App\Support\Argent::somme($prog);
+                $totalDec = \App\Support\Argent::somme($dec);
+            @endphp
+            <tr data-testid="programmation-{{ $a->code }}"><td>@if ($modifiable)<a href="{{ route('ptbas.activites.programmation', [$ptba, $id]) }}">{{ $a->code }}</a>@else{{ $a->code }}@endif</td>
+                @foreach (range(1, 12) as $m)<td class="montant">@nombre($prog[$m] ?? '0') / <strong>@nombre($dec[$m] ?? '0')</strong></td>@endforeach
+                <td class="montant">@nombre($totalProg) / <strong>@nombre($totalDec)</strong></td><td class="montant">@taux(\App\Support\Argent::taux($totalDec, $totalProg))</td></tr>
+        @empty
+            <tr><td colspan="15" class="text-muted">Aucune activité.</td></tr>
+        @endforelse
+        @if ($activitesFin->isNotEmpty())
+            @php $progs = $programmationFinanciere->all(); $tp = \App\Support\Argent::somme(collect($progs)->flatten()); $td = \App\Support\Argent::somme(collect($decaisseParMois)->only($activitesFin->pluck('ptba_element_id')->all())->flatten()); @endphp
+            <tr class="total"><td>Total</td>@foreach (range(1, 12) as $m)<td class="montant">@nombre($totalMois($progs, $m)) / <strong>@nombre($totalMois(collect($decaisseParMois)->only($activitesFin->pluck('ptba_element_id')->all())->all(), $m))</strong></td>@endforeach
+                <td class="montant">@nombre($tp) / <strong>@nombre($td)</strong></td><td class="montant">@taux(\App\Support\Argent::taux($td, $tp))</td></tr>
+        @endif
+        </tbody>
+    </table>
+</x-carte>

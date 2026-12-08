@@ -3,6 +3,7 @@
 use App\Models as M;
 use App\Repositories\Interfaces\CreditRepositoryInterface;
 use App\Repositories\Interfaces\SituationRepositoryInterface;
+use App\Services\Execution\DecaissementService;
 use App\Services\Execution\DegagementService;
 use App\Services\Execution\EngagementService;
 use App\Services\MarcheService;
@@ -11,6 +12,7 @@ use App\Services\Ptba\PtbaService;
 use App\Services\Ptba\StructurePtbaService;
 use App\Services\TdrService;
 use App\Support\Tenancy\Tenant;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
 use Tests\Support\Monde;
 
@@ -19,8 +21,8 @@ beforeEach(function () {
     $this->tdrs = app(TdrService::class);
 });
 
-/** TDR sur l'activité de la ligne L1 (par défaut). */
-function nouveauTdr(Monde $m, M\Ptba $ptba, string $montant = '10000000', string $ligne = 'L1'): M\Tdr
+/** TDR sur l'activité A1 (par défaut). */
+function nouveauTdr(Monde $m, M\Ptba $ptba, string $montant = '10000000', string $ligne = 'A1'): M\Tdr
 {
     return app(TdrService::class)->creer($ptba, $m->ligne($ptba, $ligne)->ptba_element_id, ['titre' => 'Étude', 'montant' => $montant], $m->u['compta']);
 }
@@ -54,7 +56,7 @@ it('reste facultatif, et exclut un TDR d\'une autre activité, annulé ou cumul�
     $ptba = $this->m->ptba();
     expect($this->m->engagement($ptba, '1000000')->tdr_id)->toBeNull();
 
-    $autre = nouveauTdr($this->m, $ptba, '5000000', 'L2');
+    $autre = nouveauTdr($this->m, $ptba, '5000000', 'A2');
     refuse(fn () => $this->m->engagement($ptba, '1000', ['tdr_id' => $autre->id]), 'relève d\'une autre activité');
 
     $tdr = nouveauTdr($this->m, $ptba);
@@ -70,7 +72,7 @@ it('reste facultatif, et exclut un TDR d\'une autre activité, annulé ou cumul�
 it('refuse un engagement qui ne relève pas de l\'activité du marché', function () {
     $ptba = $this->m->ptba();
     $service = app(MarcheService::class);
-    $marche = $service->enregistrer(saisieMarche($this->m, ['activite_element_id' => $this->m->ligne($ptba, 'L2')->ptba_element_id]), $this->m->u['compta']);
+    $marche = $service->enregistrer(saisieMarche($this->m, ['activite_element_id' => $this->m->ligne($ptba, 'A2')->ptba_element_id]), $this->m->u['compta']);
     $service->changerStatut($marche, 'attribue', null, $this->m->u['compta']);
     refuse(fn () => $this->m->engagement($ptba, '1000', ['marche_id' => $marche->id]), 'relève d\'une autre activité');
 });
@@ -82,7 +84,7 @@ it('mesure l\'engagé, le mandaté et le décaissé d\'un TDR, dégagements déd
     $e = $this->m->engagement($ptba, '6000000', ['tdr_id' => $tdr->id]);
     $mandat = $this->m->mandat($e, '4000000');
     $this->m->paiement($mandat, '1500000');
-    app(\App\Services\Execution\DecaissementService::class)->annuler($this->m->paiement($mandat, '500000'), $u, 'Virement rejeté');
+    app(DecaissementService::class)->annuler($this->m->paiement($mandat, '500000'), $u, 'Virement rejeté');
     app(EngagementService::class)->annuler($this->m->engagement($ptba, '1000000', ['tdr_id' => $tdr->id]), $u, 'Doublon de saisie');
     app(DegagementService::class)->creer($e, ['montant' => '500000', 'motif' => 'Reliquat libéré'], $u);
 
@@ -120,7 +122,7 @@ it('cloisonne les TDR par organisation, y compris leurs pièces', function () {
     $ptbaB = $b->ptba('P-B');
     // Un TDR étranger n'existe pas pour l'autre organisation, même désigné par son identifiant.
     expect(M\Tdr::find($tdr->id))->toBeNull();
-    expect(fn () => $b->engagement($ptbaB, '1000', ['tdr_id' => $tdr->id]))->toThrow(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+    expect(fn () => $b->engagement($ptbaB, '1000', ['tdr_id' => $tdr->id]))->toThrow(ModelNotFoundException::class);
     foreach (["/tdrs/{$tdr->id}", "/tdrs/{$tdr->id}/pdf", "/tdrs/{$tdr->id}/modifier", "/pieces/{$piece->id}", '/tdrs/creer?activite='.$tdr->activite_element_id] as $url) {
         Tenant::oublier();
         $this->actingAs($b->u['compta'])->get($url)->assertNotFound();
@@ -151,9 +153,7 @@ it('saisit le budget sur les activités et le cumule vers les composantes puis l
     $v = $ptba->versionCourante();
     $structure = app(StructurePtbaService::class);
     $u = $this->m->u['compta'];
-    $ligne = ['code' => 'L9', 'libelle' => 'Ligne', 'cout_prevu' => '1000', 'credits' => []];
-    refuse(fn () => $structure->enregistrerLigne($v, $ligne + ['ptba_element_id' => null], $u), 'niveau d\'une activité');
-    refuse(fn () => $structure->enregistrerLigne($v, $ligne + ['ptba_element_id' => $this->m->noeud($ptba, 'C1')->ptba_element_id], $u), 'niveau d\'une activité');
+    refuse(fn () => $structure->definirBudgetActivite($this->m->noeud($ptba, 'C1'), '1000', [], $u), 'niveau d\'une activité');
 
     $this->m->engagement($ptba, '7000000');
     app(PtbaService::class)->figerBudgetInitial($ptba, $u);

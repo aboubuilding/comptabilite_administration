@@ -2,12 +2,15 @@
 
 use App\Enums\StatutPtba;
 use App\Enums\TypeElement;
+use App\Models as M;
+use App\Models\Avenant;
 use App\Models\ElementVersion;
 use App\Models\Engagement;
 use App\Models\Exercice;
 use App\Models\Indicateur;
 use App\Models\PtbaFinancement;
 use App\Models\Realisation;
+use App\Models\Tdr;
 use App\Services\MarcheService;
 use App\Services\Ptba\CoherencePtba;
 use App\Services\Ptba\EnveloppeComposante;
@@ -24,12 +27,26 @@ beforeEach(function () {
     $this->structure = app(StructurePtbaService::class);
 });
 
-/** Saisie d'une ligne budgétaire sur l'activité désignée, financée par l'État. */
-function saisirLigne(Monde $m, $ptba, string $activite, string $code, string $cout, ?string $finance = null)
+/**
+ * Ajoute au budget d'une activité un montant financé par l'État. Le budget total et la contribution de l'État au PTBA
+ * sont d'abord relevés d'autant : seule l'enveloppe de la composante peut alors refuser.
+ */
+function ajouterBudget(Monde $m, $ptba, string $activite, string $montant)
 {
-    return app(StructurePtbaService::class)->enregistrerLigne($ptba->versionCourante(), ['code' => $code, 'libelle' => $code,
-        'ptba_element_id' => $m->noeud($ptba, $activite)->ptba_element_id, 'cout_prevu' => $cout,
-        'credits' => [$m->sources['ETAT']->id => $finance ?? $cout]], $m->u['compta']);
+    $s = app(StructurePtbaService::class);
+    $u = $m->u['compta'];
+    $v = $ptba->versionCourante();
+    $etat = $m->sources['ETAT']->id;
+    $annonces = $v->financements()->get()->mapWithKeys(fn ($f) => [$f->source_id => (string) $f->montant])->all();
+    $annonces[$etat] = Argent::plus($annonces[$etat] ?? '0', $montant);
+    $s->definirBudget($v, Argent::plus($v->fresh()->budget_total, $montant), $annonces, $u);
+    $noeud = ElementVersion::with('version')->where('ptba_version_id', $v->id)->where('code', $activite)->firstOrFail();
+    $ligne = M\LigneBudgetaire::where('ptba_element_id', $noeud->ptba_element_id)->first();
+    $credits = $ligne ? $v->credits()->where('ligne_budgetaire_id', $ligne->id)->get()->mapWithKeys(fn ($c) => [$c->source_id => (string) $c->montant])->all() : [];
+    $credits[$etat] = Argent::plus($credits[$etat] ?? '0', $montant);
+    $cout = $ligne ? (string) $v->couts()->where('ligne_budgetaire_id', $ligne->id)->value('cout_prevu') : '0';
+
+    return $s->definirBudgetActivite($noeud, Argent::plus($cout, $montant), $credits, $u);
 }
 
 it('crée un PTBA aussitôt saisissable, sans validation', function () {
@@ -58,7 +75,7 @@ it('signale les incohérences sans bloquer la saisie', function () {
     $this->structure->enregistrerIndicateur($v, $i->ptba_element_id, ['libelle' => 'X', 'unite' => 'u', 'cible' => '10'], [1 => '8', 2 => '8'], $u, $i);
     $messages = implode(' | ', app(CoherencePtba::class)->controler($v->fresh()));
     expect($messages)->toContain('diffère du budget total')->toContain('A3 : aucun responsable')->toContain('A3 : période')
-        ->toContain('A3 : aucune ligne budgétaire')->toContain('dépasse la cible')
+        ->toContain('A3 : non budgétée')->toContain('dépasse la cible')
         ->and($this->m->engagement($ptba, '1000')->exists)->toBeTrue();
 });
 
@@ -69,7 +86,7 @@ it('fige une seule fois le budget initial, que les saisies suivantes ne modifien
     refuse(fn () => $this->ptbas->figerBudgetInitial($ptba, $u), 'déjà figé');
     refuse(fn () => $this->structure->definirBudget($photo, '1', [], $u), 'figé ne se modifie pas');
 
-    saisirLigne($this->m, $ptba, 'A2', 'L3', '5000000');
+    ajouterBudget($this->m, $ptba, 'A2', '5000000');
     $nouvelle = $this->structure->ajouterElement($ptba->versionCourante(), TypeElement::Activite, $this->m->noeud($ptba, 'C1')->ptba_element_id, ['code' => 'A9', 'libelle' => 'Ajoutée après le gel'], $u);
 
     expect(Argent::somme($photo->couts()->pluck('cout_prevu')))->toBe('100000000.00')
@@ -86,11 +103,12 @@ it('ne fige pas un budget sans activité', function () {
 it('refuse que les crédits descendent sous le montant engagé, sans rien écrire', function () {
     $ptba = $this->m->ptba();
     $this->m->engagement($ptba, '20000000');
-    $ligne = $this->m->ligne($ptba);
+    $a1 = $this->m->noeud($ptba, 'A1');
     $s = $this->m->sources;
-    refuse(fn () => $this->structure->enregistrerLigne($ptba->versionCourante(), ['code' => 'L1', 'libelle' => 'Ligne 1', 'ptba_element_id' => $ligne->ptba_element_id,
-        'cout_prevu' => '45000000', 'credits' => [$s['ETAT']->id => '10000000', $s['BM']->id => '35000000']], $this->m->u['compta'], $ligne), 'passeraient sous le montant déjà engagé');
-    refuse(fn () => $this->structure->retirerLigne($ptba->versionCourante(), $ligne, $this->m->u['compta']), 'sous le montant déjà engagé');
+    refuse(fn () => $this->structure->definirBudgetActivite($a1, '45000000', [$s['ETAT']->id => '10000000', $s['BM']->id => '35000000'], $this->m->u['compta']),
+        'passeraient sous le montant déjà engagé');
+    refuse(fn () => $this->structure->definirBudgetActivite($a1, '0', [], $this->m->u['compta']), 'sous le montant déjà engagé');
+    refuse(fn () => $this->structure->retirerElement($a1, $this->m->u['compta']), 'sous le montant déjà engagé');
     expect(Argent::somme($ptba->versionCourante()->couts()->pluck('cout_prevu')))->toBe('100000000.00');
 });
 
@@ -110,10 +128,10 @@ it('place les composantes sous le PTBA ou une composante, et les activités dans
 
 it('ne laisse pas les activités dépasser le budget de leur composante, au franc près', function () {
     $ptba = $this->m->ptba('P-ENV', '100000000');
-    refuse(fn () => saisirLigne($this->m, $ptba, 'A2', 'L3', '1'), 'Budget de la composante C1 dépassé');
+    refuse(fn () => ajouterBudget($this->m, $ptba, 'A2', '1'), 'Budget de la composante C1 dépassé');
     expect($ptba->versionCourante()->couts()->count())->toBe(2);
     $this->structure->definirBudgetComposante($this->m->noeud($ptba, 'C1'), '100000001', $this->m->u['compta']);
-    expect(saisirLigne($this->m, $ptba, 'A2', 'L3', '1')->exists)->toBeTrue();
+    expect(ajouterBudget($this->m, $ptba, 'A2', '1')->exists)->toBeTrue();
     refuse(fn () => $this->structure->definirBudgetComposante($this->m->noeud($ptba, 'C1'), '100000000', $this->m->u['compta']), 'dépassé');
     refuse(fn () => $this->structure->definirBudgetComposante($this->m->noeud($ptba, 'C1'), '', $this->m->u['compta']), 'Fixez d\'abord le budget');
 });
@@ -124,9 +142,9 @@ it('exige le budget de la composante avant de budgétiser ses activités', funct
     $u = $this->m->u['compta'];
     $c2 = $this->structure->ajouterElement($v, TypeElement::Composante, null, ['code' => 'C2', 'libelle' => 'Sans budget'], $u);
     $this->structure->ajouterElement($v, TypeElement::Activite, $c2->ptba_element_id, ['code' => 'A21', 'libelle' => 'Activité'], $u);
-    refuse(fn () => saisirLigne($this->m, $ptba, 'A21', 'L21', '1000'), 'Fixez d\'abord le budget de la composante C2');
+    refuse(fn () => ajouterBudget($this->m, $ptba, 'A21', '1000'), 'Fixez d\'abord le budget de la composante C2');
     $this->structure->definirBudgetComposante($this->m->noeud($ptba, 'C2'), '1000', $u);
-    expect(saisirLigne($this->m, $ptba, 'A21', 'L21', '1000')->exists)->toBeTrue();
+    expect(ajouterBudget($this->m, $ptba, 'A21', '1000')->exists)->toBeTrue();
 });
 
 it('compte l\'enveloppe d\'une sous-composante dans celle de sa composante', function () {
@@ -137,8 +155,8 @@ it('compte l\'enveloppe d\'une sous-composante dans celle de sa composante', fun
     refuse(fn () => $this->structure->ajouterElement($v, TypeElement::Composante, $c1, ['code' => 'C1.1', 'libelle' => 'Sous', 'budget' => '20000001'], $u), 'C1 dépassé');
     $this->structure->ajouterElement($v, TypeElement::Composante, $c1, ['code' => 'C1.1', 'libelle' => 'Sous', 'budget' => '20000000'], $u);
     $this->structure->ajouterElement($v, TypeElement::Activite, $this->m->noeud($ptba, 'C1.1')->ptba_element_id, ['code' => 'AS', 'libelle' => 'Sous-activité'], $u);
-    refuse(fn () => saisirLigne($this->m, $ptba, 'AS', 'LS', '20000001'), 'C1.1 dépassé');
-    saisirLigne($this->m, $ptba, 'AS', 'LS', '15000000');
+    refuse(fn () => ajouterBudget($this->m, $ptba, 'AS', '20000001'), 'C1.1 dépassé');
+    ajouterBudget($this->m, $ptba, 'AS', '15000000');
     $situation = collect(app(EnveloppeComposante::class)->situation($v))->keyBy(fn ($s) => $s['noeud']->code);
     expect($situation['C1']['reparti'])->toBe('120000000.00')->and($situation['C1.1']['reparti'])->toBe('15000000.00');
 });
@@ -158,17 +176,21 @@ it('plafonne aussi les TDR, les marchés et leurs avenants par le budget de la c
     refuse(fn () => $tdrs->modifier($tdr, ['titre' => 'Étude', 'montant' => '70000001'], $u), 'C1 dépassé');
     refuse(fn () => $tdrs->creer($ptba, $a1, ['titre' => 'Second', 'montant' => '10000001'], $u), 'C1 dépassé');
     expect($tdr->fresh()->montant)->toBe('60000000.00')->and($marche->fresh()->plafond())->toBe('30000000.00')
-        ->and(\App\Models\Tdr::count())->toBe(1)->and(\App\Models\Avenant::count())->toBe(0);
+        ->and(Tdr::count())->toBe(1)->and(Avenant::count())->toBe(0);
     // Un TDR annulé libère sa part de l'enveloppe.
     $tdrs->annuler($tdr, 'Mission abandonnée', $u);
     expect($tdrs->creer($ptba, $a1, ['titre' => 'Second', 'montant' => '70000000'], $u)->exists)->toBeTrue();
 });
 
-it('ne retire pas une activité qui porte des lignes ou des TDR', function () {
+it('retire une activité avec son budget, sauf si elle porte des TDR ou des engagements', function () {
     $ptba = $this->m->ptba();
     $u = $this->m->u['compta'];
-    refuse(fn () => $this->structure->retirerElement($this->m->noeud($ptba, 'A1'), $u), 'lignes budgétaires');
+    app(TdrService::class)->creer($ptba, $this->m->noeud($ptba, 'A1')->ptba_element_id, ['titre' => 'Étude', 'montant' => '1000000'], $u);
+    refuse(fn () => $this->structure->retirerElement($this->m->noeud($ptba, 'A1'), $u), 'TDR ou des marchés');
     refuse(fn () => $this->structure->retirerElement($this->m->noeud($ptba, 'C1'), $u), 'qu\'il contient');
+    $this->structure->retirerElement($this->m->noeud($ptba, 'A2'), $u);
+    expect(Argent::somme($ptba->versionCourante()->couts()->pluck('cout_prevu')))->toBe('60000000.00')
+        ->and($ptba->versionCourante()->credits()->count())->toBe(2);
 });
 
 /* ---------- Résultats attendus, duplication, statuts ---------- */

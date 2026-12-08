@@ -23,7 +23,7 @@
     </div></div>
 
     <ul class="nav nav-tabs mb-3">
-        @foreach (['plan' => ['Composantes et activités', 'diagram-3'], 'synthese' => ['Synthèse', 'speedometer2'], 'budget' => ['Financements et lignes', 'cash-stack'], 'suivi' => ['Programmation et suivi', 'bar-chart-steps'], 'gestion' => ['Clôture et pièces', 'sliders']] as $cle => [$libelle, $icone])
+        @foreach (['plan' => ['Composantes et activités', 'diagram-3'], 'synthese' => ['Synthèse', 'speedometer2'], 'budget' => ['Financements par source', 'cash-stack'], 'suivi' => ['Programmation et suivi', 'bar-chart-steps'], 'gestion' => ['Clôture et pièces', 'sliders']] as $cle => [$libelle, $icone])
             <li class="nav-item"><a class="nav-link {{ $onglet === $cle ? 'active' : '' }}" href="{{ route('ptbas.show', [$ptba, 'onglet' => $cle, 'version' => $version->id]) }}"><i aria-hidden="true" class="bi bi-{{ $icone }}"></i> {{ $libelle }}</a></li>
         @endforeach
     </ul>

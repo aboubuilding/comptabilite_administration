@@ -45,24 +45,39 @@ fige le projet : plus de modification ni de nouveau rattachement ; « Rouvrir »
 | Niveau | Actions |
 |---|---|
 | PTBA | ajouter une composante, budget total et sources, figer le budget initial, importer, exporter |
-| Composante | ajouter une composante (sous-composante), ajouter une activité, **gérer le budget**, modifier, retirer |
-| Activité | budgétiser (ligne et sources), ajouter un TDR, ajouter un marché, engager une dépense, modifier et gérer les résultats attendus, retirer |
+| Composante | ajouter une composante (sous-composante), ajouter une activité, **gérer le budget**, **répartir par source**, modifier, retirer |
+| Activité | **budgétiser par source**, **programmation financière**, ajouter un TDR, ajouter un marché, engager une dépense, modifier et gérer les résultats attendus, retirer |
 
 ### 3.3 Budget d'une composante : un plafond
 Le budget de la composante est une enveloppe, contrôlée deux fois. Aucun des deux totaux ne peut la dépasser :
-1. les **lignes de ses activités** et les budgets de ses sous-composantes ;
+1. les **budgets de ses activités** et les budgets de ses sous-composantes ;
 2. les **TDR actifs et marchés non annulés** (avenants compris) de toutes ses activités.
 
 L'écran affiche le budget, le montant réparti, le reste à répartir et le total des TDR et marchés. Il faut fixer
 le budget d'une composante avant de budgétiser ses activités ou de leur ajouter un TDR ou un marché.
 
-### 3.4 Budgétiser
-Le budget se saisit sur les **lignes d'une activité** (coût prévu et crédits par source), puis se cumule vers les
-composantes. Les crédits ne descendent jamais sous le montant déjà engagé.
+### 3.4 Budgétiser, source par source
+- **Activité** : « Budgétiser par source » (fenêtre sur la fiche de l'activité) : budget de l'activité et crédit de
+  chaque source (bailleur). L'activité n'a qu'un budget : il n'y a plus de lignes budgétaires à créer. Les
+  crédits ne descendent jamais sous le montant déjà engagé.
+- **Composante** : « Répartir par source » fixe la part de chaque source ; le budget de la composante en devient la
+  somme. Ses activités et sous-composantes ne peuvent alors pas dépasser, source par source, la part fixée.
+  « Recalculer depuis les activités » reprend le cumul de ses activités. Sans répartition, la composante compte
+  pour le cumul de ses activités.
+- **PTBA** : onglet **Financements par source**, « Définir le budget et les contributions » : budget total et
+  contribution annoncée de chaque source. Les composantes ne dépassent pas, source par source, la contribution
+  annoncée, et le budget des activités ne dépasse pas le budget total.
 
-L'onglet **Financements et lignes** reçoit aussi le budget total et la contribution annoncée de chaque source.
-Les incohérences (écart entre contributions et budget total, activité sans responsable, etc.) sont listées comme
-**points à vérifier** : elles ne bloquent pas la saisie.
+Tout dépassement est **refusé** avec un message qui nomme le niveau et la source. Pour augmenter, on part du haut :
+contribution du PTBA, puis part de la composante, puis budget de l'activité ; pour baisser, on part du bas.
+L'onglet **Financements par source** montre le budget par source à chaque niveau ; un clic sur un code ouvre la
+fiche, avec l'engagé, le mandaté et le décaissé par source. Les autres incohérences (contributions inférieures
+au budget total, activité sans responsable, etc.) sont listées comme **points à vérifier** et ne bloquent pas.
+
+### 3.4 bis Programmation financière
+Menu « Actions » de l'activité → **Programmation financière** : montant prévu au décaissement pour chaque mois.
+Elle est facultative et indicative ; sa somme ne dépasse pas le budget de l'activité. L'onglet **Programmation et
+suivi** la compare, mois par mois, aux décaissements confirmés.
 
 ### 3.5 Résultats attendus
 Sur la fiche de l'activité, **Ajouter un résultat attendu** : libellé, unité, cible, poids, puis programmation
@@ -85,22 +100,24 @@ mensuelle. Plusieurs par activité. La fiche et l'arbre affichent le réalisé e
     source, résultats, indicateurs, unités, cibles, mois de réalisation, acteurs. Correspondances :
     | Dans le fichier | Dans l'application |
     |---|---|
-    | Composante 2 | composante C2, budget = somme de ses activités |
+    | Composante 2 | composante C2, budget = somme de ses activités, réparti par source |
     | Résultat 2.1 | non importé (présentation) ; ses activités vont dans la composante |
-    | Activité 2.1.1 | activité A2.1.1 et ligne budgétaire L2.1.1 (un crédit par source non nulle) |
+    | Activité 2.1.1 | activité A2.1.1 et son budget (un crédit par source non nulle) |
     | Colonne « PNUD (Don) », « Etat »… | source dont le code ou le libellé correspond (PNUD, ETAT) |
     | Indicateur / Unité / Valeur cible | un résultat attendu par indicateur (un par ligne dans la cellule) |
     | Mois cochés | début et fin de l'activité |
     | Résultats, Responsables, Structures | description de l'activité |
     Contrôles : budget prévisionnel = somme des financements, « Total général » = somme des activités, année du
     fichier = année du PTBA, source connue, aucune ligne financée ignorée.
-  - **format détaillé** (bouton « Modèle détaillé », ou un PTBA exporté) : lignes budgétaires et TDR.
+  - **format détaillé** (bouton « Modèle détaillé », ou un PTBA exporté) : lignes budgétaires et TDR. Les
+    lignes d'une même activité sont cumulées, source par source, dans le budget de l'activité.
 
   Téléversez : le contrôle est immédiat, ligne Excel par ligne Excel. Si tout est correct, « Importer dans le
   PTBA » écrit tout ; à la moindre erreur, rien n'est écrit. Le suivi (TDR, engagements, paiements,
   réalisations des résultats) se fait ensuite sur les activités et lignes créées.
-- Limites : l'import **ajoute** ; il ne met pas à jour les lignes existantes (une ligne déjà présente est signalée
-  en doublon). Les marchés, la programmation mensuelle et les dépenses ne sont pas importés.
+- Limites : l'import **ajoute** ; il ne modifie pas le budget d'une activité déjà budgétée (signalé). Si l'option
+  « Mettre à jour le budget total et les contributions » est cochée, le budget total, les contributions et la répartition des composantes
+  existantes sont relevés d'autant. Les marchés, la programmation et les dépenses ne sont pas importés.
 
 ## 4. TDR et marchés : l'exécution d'une activité
 Un **TDR** est une fiche (intitulé, montant, période, responsable, contexte, objectifs, résultats attendus,

@@ -16,4 +16,11 @@ interface SituationRepositoryInterface
 
     /** Montants par mois : engagé validé, mandaté validé, décaissé confirmé. */
     public function mensuel(array $filtres = []): array;
+
+    /**
+     * Décaissé confirmé par activité (élément de la ligne) et par mois.
+     *
+     * @return array<int, array<int, string>> [élément][mois] => montant
+     */
+    public function payeParElementEtMois(array $filtres = []): array;
 }

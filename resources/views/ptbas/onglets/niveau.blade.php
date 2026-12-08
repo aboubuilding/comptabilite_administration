@@ -61,8 +61,12 @@
                     <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#ajout-composante-{{ $id }}"><i aria-hidden="true" class="bi bi-folder-plus"></i> Ajouter une composante</button></li>
                     <li><a class="dropdown-item" href="{{ route('ptbas.elements.create', [$ptba, 'parent' => $id]) }}"><i aria-hidden="true" class="bi bi-plus-circle"></i> Ajouter une activité</a></li>
                     <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#budget-composante-{{ $id }}"><i aria-hidden="true" class="bi bi-piggy-bank"></i> Gérer le budget</button></li>
+                    <li><a class="dropdown-item" href="{{ route('ptbas.elements.show', [$ptba, $id, 'modale' => 'repartition']) }}"><i aria-hidden="true" class="bi bi-bank"></i> Répartir par source</a></li>
                 @endif
-                @if ($activite && $modifiable)<li><a class="dropdown-item" href="{{ route('ptbas.lignes.create', [$ptba, 'activite' => $id]) }}"><i aria-hidden="true" class="bi bi-calculator"></i> Budgétiser (ligne et sources)</a></li>@endif
+                @if ($activite && $modifiable)
+                    <li><a class="dropdown-item" href="{{ route('ptbas.elements.show', [$ptba, $id, 'modale' => 'budget']) }}"><i aria-hidden="true" class="bi bi-calculator"></i> Budgétiser par source</a></li>
+                    <li><a class="dropdown-item" href="{{ route('ptbas.activites.programmation', [$ptba, $id]) }}"><i aria-hidden="true" class="bi bi-calendar3"></i> Programmation financière</a></li>
+                @endif
                 @if ($executable)
                     @if ($u->peut('tdr.gerer', $ptba->direction_id))<li><a class="dropdown-item" href="{{ route('tdrs.create', ['activite' => $id]) }}"><i aria-hidden="true" class="bi bi-file-earmark-plus"></i> Ajouter un TDR</a></li>@endif
                     @if ($u->peut('marches.gerer'))<li><a class="dropdown-item" href="{{ route('marches.create', ['activite' => $id]) }}"><i aria-hidden="true" class="bi bi-briefcase"></i> Ajouter un marché</a></li>@endif

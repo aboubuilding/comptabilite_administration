@@ -19,7 +19,6 @@ class SituationRepository implements SituationRepositoryInterface
 {
     private const VALIDES = ['valide', 'confirme'];
 
-
     public function lignes(array $filtres = []): Collection
     {
         $positions = [];
@@ -126,6 +125,18 @@ class SituationRepository implements SituationRepositoryInterface
         }
 
         return $ids;
+    }
+
+    public function payeParElementEtMois(array $filtres = []): array
+    {
+        $resultat = [];
+        foreach ($this->operations('paye', $filtres)->whereNotNull('l.ptba_element_id')
+            ->groupBy('l.ptba_element_id')->groupByRaw('MONTH(o.date_paiement)')
+            ->selectRaw('l.ptba_element_id as element, MONTH(o.date_paiement) as mois, SUM(o.montant) as total')->get() as $r) {
+            $resultat[(int) $r->element][(int) $r->mois] = Argent::str((string) $r->total);
+        }
+
+        return $resultat;
     }
 
     public function mensuel(array $filtres = []): array

@@ -25,13 +25,13 @@ test('TDR : créé depuis une activité, engagé sans le dépasser, avec ses bar
     const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'PDF', exact: true }).click()]);
     expect(pdf.suggestedFilename()).toBe(`${reference}.pdf`);
 
-    // L'engagement s'ouvre sur les seules lignes de l'activité du TDR.
+    // L'engagement s'ouvre sur la seule ligne de l'activité du TDR (une par source).
     await page.goto(urlTdr);
     await page.getByRole('link', { name: 'Engager sur ce TDR' }).click();
     const lignes = await page.getByLabel('Ligne budgétaire et source de financement').locator('option').allInnerTexts();
-    expect(lignes.filter((l) => l.includes('L1.1')).length).toBeGreaterThan(0);
-    expect(lignes.filter((l) => /L1\.2|L2\./.test(l))).toEqual([]);
-    await choisirOption(page, 'Ligne budgétaire et source de financement', /L1\.1 .* — ETAT /);
+    expect(lignes.filter((l) => l.includes('A1.1')).length).toBeGreaterThan(0);
+    expect(lignes.filter((l) => /A1\.2|A2\./.test(l))).toEqual([]);
+    await choisirOption(page, 'Ligne budgétaire et source de financement', /A1\.1 .* — ETAT /);
     await page.getByLabel('Montant (FCFA)').fill('1 200 000');
     await page.getByLabel('Objet').fill('Location de salle E2E');
     await choisirOption(page, 'Fournisseur', /Bureautique/);
