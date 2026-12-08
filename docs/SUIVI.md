@@ -220,7 +220,15 @@ complète, mise à jour de ce fichier.
 
 - **Validé par l'utilisateur le 2026-12-08 (« je valide le lot »).**
 
-**Prochaine action :** accord de l'utilisateur sur le plan du lot 6b.
+### Lot 6b : décisions de l'utilisateur (2026-12-08, « je valide »)
+- Plan accepté : devises par organisation (XOF de référence, EUR à parité fixe 655,957 proposée, USD), saisie en
+  devise avec taux et contre-valeur XOF, contrôles et cumuls en XOF ; enveloppe de la composante prouvée par tests.
+- A : taux saisi à chaque saisie en devise, prérempli par la parité de la devise si elle en a une, modifiable.
+- B : les phases d'une dépense peuvent être dans des devises ou à des taux différents ; la comparaison se fait
+  toujours en contre-valeur XOF.
+- Écart assumé : les lignes budgétaires techniques des activités restent (pas de retrait prévu).
+
+**Prochaine action :** réalisation du lot 6b (branche `lot-6b-devises`).
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
