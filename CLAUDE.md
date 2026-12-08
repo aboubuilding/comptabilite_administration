@@ -44,7 +44,7 @@ saisit). Ne jamais tester le nom d'un rôle : seules les permissions comptent.
    module), y compris fichiers, exports, jobs, notifications.
 2. Montants `DECIMAL(18,2)`, calcul décimal exact (bcmath), jamais de `float`.
 3. Opérations financières en transaction avec `lockForUpdate` et revérification des plafonds.
-   Ordre des verrous : PTBA → ligne → source → marché → TDR → engagement → mandat → décaissement.
+   Ordre des verrous : PTBA → projet PIP → ligne → source → marché → TDR → engagement → mandat → décaissement.
 4. Aucune suppression physique d'une saisie de dépense : correction ou annulation motivée et tracée.
 5. Journal d'audit en ajout seul.
 6. Validation facultative, par phase du circuit, décochée par défaut : sans elle, une saisie compte dès son

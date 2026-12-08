@@ -12,6 +12,10 @@ $permissions = [
         'exercices.gerer' => 'Gérer les exercices budgétaires',
         'utilisateurs.gerer' => 'Gérer les utilisateurs',
     ],
+    'Projets PIP' => [
+        'projets.consulter' => 'Consulter les projets PIP',
+        'projets.gerer' => 'Créer, modifier, clôturer et rouvrir les projets PIP',
+    ],
     'PTBA' => [
         'ptba.consulter' => 'Consulter les PTBA',
         'ptba.saisir' => 'Élaborer et modifier les PTBA',
@@ -56,7 +60,7 @@ $permissions = [
     ],
 ];
 
-$consultation = ['ptba.consulter', 'tdr.consulter', 'financements.consulter', 'fournisseurs.consulter', 'marches.consulter',
+$consultation = ['projets.consulter', 'ptba.consulter', 'tdr.consulter', 'financements.consulter', 'fournisseurs.consulter', 'marches.consulter',
     'engagements.consulter', 'mandatements.consulter', 'decaissements.consulter', 'hors_ptba.consulter',
     'reporting.consulter', 'reporting.exporter'];
 
@@ -70,7 +74,7 @@ return [
         'directeur' => ['Directeur', array_merge($consultation, ['audit.consulter'])],
         // Consultation et saisie des opérations de son organisation, sans utilisateurs ni paramètres.
         'comptable' => ['Comptable', array_merge($consultation, [
-            'ptba.saisir', 'ptba.cloturer', 'suivi.saisir', 'tdr.gerer', 'financements.gerer', 'mobilisations.saisir', 'mobilisations.annuler',
+            'projets.gerer', 'ptba.saisir', 'ptba.cloturer', 'suivi.saisir', 'tdr.gerer', 'financements.gerer', 'mobilisations.saisir', 'mobilisations.annuler',
             'fournisseurs.gerer', 'fournisseurs.coordonnees_bancaires', 'marches.gerer', 'engagements.saisir', 'engagements.annuler',
             'mandatements.saisir', 'mandatements.annuler', 'decaissements.saisir', 'decaissements.annuler', 'hors_ptba.gerer', 'imports.gerer',
         ])],

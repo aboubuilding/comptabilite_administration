@@ -30,6 +30,14 @@ et « administrateur général seulement ».
 ## 3. Le PTBA
 Déclinaison : **PTBA → composantes (et sous-composantes) → activités**.
 
+### 3.0 Projets PIP
+**PTBA → Projets PIP** : un projet a un code, une période, un **coût total** et, au plus, **un PTBA par exercice**.
+Rattachez un PTBA à son projet dans le champ « Projet PIP » du PTBA (à sa création ou par « Informations ») ; un
+PTBA sans projet est « hors projet ». La somme des budgets des PTBA d'un projet ne peut jamais dépasser son coût
+total : une saisie, un rattachement ou un import qui le dépasserait est refusé. La fiche du projet donne, par
+exercice, le budget, l'engagé et le décaissé, ainsi que le reste à programmer. « Clôturer » (motif obligatoire)
+fige le projet : plus de modification ni de nouveau rattachement ; « Rouvrir » le rend modifiable.
+
 ### 3.1 Créer
 **PTBA → Créer un PTBA** : code, exercice, direction, responsable. Le PTBA est « En cours » et se saisit aussitôt.
 

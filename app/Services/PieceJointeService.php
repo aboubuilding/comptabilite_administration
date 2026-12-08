@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Contracts\Dossier;
 use App\Models\ElementVersion;
 use App\Models\PieceJointe;
+use App\Models\Projet;
 use App\Models\Ptba;
 use App\Models\Realisation;
 use App\Models\Tdr;
@@ -45,6 +46,7 @@ class PieceJointeService
         'ElementVersion' => ['ptba.consulter', 'suivi.saisir'],
         'Realisation' => ['ptba.consulter', 'suivi.saisir'],
         'Tdr' => ['tdr.consulter', 'tdr.gerer'],
+        'Projet' => ['projets.consulter', 'projets.gerer'],
     ];
 
     /** L'objet demandé, filtré par organisation ; 404 sinon. */
@@ -63,6 +65,7 @@ class PieceJointeService
             $objet instanceof ElementVersion => $objet->version->ptba->direction_id,
             $objet instanceof Realisation => Ptba::find($objet->indicateur->ptba_id)?->direction_id,
             $objet instanceof Tdr => $objet->directionId(),
+            $objet instanceof Projet => $objet->direction_id,
             default => null,
         };
     }

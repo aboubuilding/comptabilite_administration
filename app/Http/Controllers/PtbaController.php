@@ -7,6 +7,7 @@ use App\Http\Requests\PtbaRequest;
 use App\Imports\ModelePtbaExcel;
 use App\Models\Direction;
 use App\Models\Exercice;
+use App\Models\Projet;
 use App\Models\Ptba;
 use App\Models\PtbaVersion;
 use App\Models\SourceFinancement;
@@ -34,11 +35,12 @@ class PtbaController extends Controller
     {
         $exercice = $this->exerciceFiltre($request);
         $directions = $request->user()->directionsPour('ptba.consulter');
-        $ptbas = Ptba::with(['exercice', 'direction', 'responsable', 'versions'])
+        $ptbas = Ptba::with(['exercice', 'direction', 'responsable', 'versions', 'projet'])
             ->when($exercice, fn ($q) => $q->where('exercice_id', $exercice))
             ->when($directions !== null, fn ($q) => $q->whereIn('direction_id', $directions))
             ->when($request->query('direction_id'), fn ($q, $v) => $q->where('direction_id', $v))
             ->when($request->query('statut'), fn ($q, $v) => $q->where('statut', $v))
+            ->when($request->query('projet_id'), fn ($q, $v) => $v === 'hors' ? $q->whereNull('projet_id') : $q->where('projet_id', $v))
             ->orderBy('code')->paginate(25)->withQueryString();
         $execution = $indicateurs->grouper($situation->lignes(['exercice_id' => $exercice, 'rattachement' => 'ptba']), 'ptba_id');
 
@@ -46,6 +48,7 @@ class PtbaController extends Controller
             'ptbas' => $ptbas, 'execution' => $execution, 'exerciceId' => $exercice,
             'exercices' => Exercice::orderByDesc('annee')->pluck('annee', 'id'),
             'directions' => Direction::orderBy('code')->pluck('libelle', 'id'),
+            'projets' => ['hors' => 'PTBA hors projet'] + Projet::orderBy('code')->pluck('code', 'id')->all(),
         ]);
     }
 
@@ -56,6 +59,9 @@ class PtbaController extends Controller
             'exercices' => Exercice::whereIn('statut', ['preparation', 'ouvert'])->orderByDesc('annee')->pluck('annee', 'id'),
             'directions' => Direction::where('actif', true)->orderBy('code')->pluck('libelle', 'id'),
             'utilisateurs' => User::query()->deLOrganisation()->where('actif', true)->orderBy('name')->pluck('name', 'id'),
+            // Projets en cours, plus le projet actuel du PTBA s'il a été clôturé depuis.
+            'projets' => Projet::where(fn ($q) => $q->where('statut', 'en_cours')->orWhere('id', $ptba->projet_id))->orderBy('code')->get()
+                ->mapWithKeys(fn ($p) => [$p->id => $p->code.' — '.$p->intitule]),
         ]);
     }
 

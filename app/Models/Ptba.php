@@ -18,6 +18,12 @@ class Ptba extends Modele
         return $this->belongsTo(Exercice::class, 'exercice_id');
     }
 
+    /** Projet PIP ; null = « PTBA hors projet ». */
+    public function projet()
+    {
+        return $this->belongsTo(Projet::class);
+    }
+
     public function direction()
     {
         return $this->belongsTo(Direction::class);

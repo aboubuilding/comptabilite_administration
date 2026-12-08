@@ -58,6 +58,15 @@ Route::middleware('auth')->group(function () {
         Route::post('fournisseurs/{fournisseur}/coordonnees', [C\FournisseurController::class, 'coordonnees'])->name('fournisseurs.coordonnees')->middleware('can:fournisseurs.coordonnees_bancaires');
         Route::put('fournisseurs/{fournisseur}/coordonnees', [C\FournisseurController::class, 'majCoordonnees'])->name('fournisseurs.coordonnees.update')->middleware('can:fournisseurs.coordonnees_bancaires');
 
+        /* Projets PIP (lot 2) : droits vérifiés par ProjetPolicy */
+        Route::get('projets', [C\ProjetController::class, 'index'])->name('projets.index');
+        Route::get('projets/creer', [C\ProjetController::class, 'create'])->name('projets.create');
+        Route::post('projets', [C\ProjetController::class, 'store'])->name('projets.store');
+        Route::get('projets/{projet}', [C\ProjetController::class, 'show'])->name('projets.show');
+        Route::get('projets/{projet}/modifier', [C\ProjetController::class, 'edit'])->name('projets.edit');
+        Route::put('projets/{projet}', [C\ProjetController::class, 'update'])->name('projets.update');
+        Route::post('projets/{projet}/statut', [C\ProjetController::class, 'statut'])->name('projets.statut');
+
         /* PTBA */
         Route::middleware('can:ptba.consulter')->group(function () {
             Route::get('ptbas', [C\PtbaController::class, 'index'])->name('ptbas.index');

@@ -20,6 +20,7 @@ use App\Models\SourceFinancement;
 use App\Models\Tdr;
 use App\Models\User;
 use App\Repositories\Interfaces\CreditRepositoryInterface;
+use App\Services\ProjetService;
 use App\Support\Argent;
 use App\Support\Droits;
 use App\Support\RegleMetier;
@@ -32,7 +33,7 @@ use Illuminate\Support\Facades\DB;
 class StructurePtbaService
 {
     public function __construct(private readonly CreditRepositoryInterface $credits, private readonly CoherencePtba $coherence,
-        private readonly EnveloppeComposante $enveloppes) {}
+        private readonly EnveloppeComposante $enveloppes, private readonly ProjetService $projets) {}
 
     private const DETAILS = ['description', 'date_debut', 'date_fin', 'responsable_id', 'sans_cout', 'inscrit_pip', 'rubrique_pip_id'];
 
@@ -52,6 +53,10 @@ class StructurePtbaService
                 throw new RegleMetier($erreurs[0], $erreurs);
             }
             $this->enveloppes->exiger($v);
+            // Budget en vigueur d'un PTBA rattaché : le coût total du projet n'est jamais dépassé (verrou du projet après celui du PTBA).
+            if ($ptba->projet_id && $v->id === $ptba->version_en_vigueur_id) {
+                $this->projets->exigerCoherence($ptba);
+            }
 
             return $resultat;
         }, 3);

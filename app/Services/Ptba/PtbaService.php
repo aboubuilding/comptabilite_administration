@@ -8,6 +8,7 @@ use App\Models\Exercice;
 use App\Models\Ptba;
 use App\Models\PtbaVersion;
 use App\Models\User;
+use App\Services\ProjetService;
 use App\Support\Audit\Journal;
 use App\Support\Droits;
 use App\Support\RegleMetier;
@@ -20,7 +21,7 @@ use Illuminate\Support\Facades\DB;
  */
 class PtbaService
 {
-    public function __construct(private readonly StructurePtbaService $structure) {}
+    public function __construct(private readonly StructurePtbaService $structure, private readonly ProjetService $projets) {}
 
     private function dates(array $d, Exercice $exercice): array
     {
@@ -39,11 +40,13 @@ class PtbaService
         RegleMetier::si(in_array($exercice->statut, ['cloture', 'archive'], true), 'L\'exercice '.$exercice->annee.' est clôturé.');
 
         return DB::transaction(function () use ($d, $exercice, $user) {
+            $this->projets->exigerExerciceLibre(($d['projet_id'] ?? null) ?: null, $exercice->id);
             $ptba = Ptba::create($this->dates($d, $exercice) + [
                 'exercice_id' => $exercice->id, 'direction_id' => $d['direction_id'], 'responsable_id' => $d['responsable_id'],
-                'code' => $d['code'], 'intitule' => $d['intitule'], 'statut' => StatutPtba::EnCours,
+                'code' => $d['code'], 'intitule' => $d['intitule'], 'statut' => StatutPtba::EnCours, 'projet_id' => ($d['projet_id'] ?? null) ?: null,
                 'financement_partiel_autorise' => (bool) ($d['financement_partiel_autorise'] ?? false), 'cree_par' => $user->id,
             ]);
+            $this->projets->exigerCoherence($ptba, true);
             $version = PtbaVersion::create(['ptba_id' => $ptba->id, 'numero' => 1, 'type' => 'initiale', 'statut' => 'en_vigueur', 'budget_total' => '0', 'saisi_par' => $user->id]);
             $ptba->update(['version_en_vigueur_id' => $version->id]);
 
@@ -58,11 +61,19 @@ class PtbaService
         Droits::exiger($user, 'ptba.saisir', (int) $d['direction_id']);
         $exercice = Exercice::findOrFail($d['exercice_id'] ?? $ptba->exercice_id);
         RegleMetier::si($exercice->id !== $ptba->exercice_id && $ptba->aDesSaisies(), 'L\'exercice ne change plus : des dépenses sont saisies sur ce PTBA.');
-        $ptba->update($this->dates($d, $exercice) + [
-            'exercice_id' => $exercice->id, 'direction_id' => $d['direction_id'], 'responsable_id' => $d['responsable_id'],
-            'code' => $d['code'], 'intitule' => $d['intitule'],
-            'financement_partiel_autorise' => (bool) ($d['financement_partiel_autorise'] ?? false),
-        ]);
+        $projet = array_key_exists('projet_id', $d) ? (($d['projet_id'] ?? null) ?: null) : $ptba->projet_id;
+        DB::transaction(function () use ($ptba, $d, $exercice, $projet) {
+            $p = Ptba::whereKey($ptba->id)->lockForUpdate()->firstOrFail();
+            $rattachement = $projet !== null && ((int) $projet !== $p->projet_id || $exercice->id !== $p->exercice_id);
+            $this->projets->exigerExerciceLibre($projet ? (int) $projet : null, $exercice->id, $p->id);
+            $p->update($this->dates($d, $exercice) + [
+                'exercice_id' => $exercice->id, 'direction_id' => $d['direction_id'], 'responsable_id' => $d['responsable_id'],
+                'code' => $d['code'], 'intitule' => $d['intitule'], 'projet_id' => $projet,
+                'financement_partiel_autorise' => (bool) ($d['financement_partiel_autorise'] ?? false),
+            ]);
+            $this->projets->exigerCoherence($p, $rattachement);
+        });
+        $ptba->refresh();
     }
 
     /** Photo de référence du budget, prise une seule fois ; le PTBA reste saisissable ensuite. */

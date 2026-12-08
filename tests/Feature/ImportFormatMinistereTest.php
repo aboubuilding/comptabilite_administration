@@ -4,6 +4,7 @@ use App\Imports\FormatMinistere;
 use App\Imports\ImportPtbaService;
 use App\Imports\ModelePtbaExcel;
 use App\Models as M;
+use App\Services\ProjetService;
 use App\Services\Ptba\PtbaService;
 use App\Support\Tenancy\Tenant;
 use Illuminate\Http\UploadedFile;
@@ -143,4 +144,19 @@ it('propose le modèle au format ministère, réimportable une fois les colonnes
     expect($import->format)->toBe(FormatMinistere::FORMAT)
         ->and($import->statut)->toBe('pret', json_encode([$import->rapport['erreurs_globales'], $import->lignes()->get()->pluck('erreurs')->filter()->values()], JSON_UNESCAPED_UNICODE))
         ->and($import->rapport['total_finance'])->toBe('26000000.00');
+});
+
+it('refuse un import qui ferait dépasser le coût total du projet du PTBA (lot 2)', function () {
+    $u = $this->m->u['compta'];
+    $a = $this->m->exercice->annee;
+    $projet = app(ProjetService::class)->enregistrer(['code' => 'PIP-T', 'intitule' => 'Terroirs', 'date_debut' => "$a-01-01",
+        'date_fin' => "$a-12-31", 'cout_total' => '300000000'], $u);
+    app(PtbaService::class)->modifier($this->cible, ['exercice_id' => $this->cible->exercice_id, 'direction_id' => $this->cible->direction_id,
+        'responsable_id' => $u->id, 'code' => $this->cible->code, 'intitule' => $this->cible->intitule, 'projet_id' => $projet->id], $u);
+    $service = app(ImportPtbaService::class);
+    $import = $service->televerser($this->cible->fresh(), classeurMinistere(corpsTerroirs(), '350000000'), $u);
+    // Le dépassement apparaît dès la prévisualisation, et l'import reste impossible.
+    expect($import->statut)->toBe('en_erreur')->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Coût total du projet PIP-T dépassé');
+    refuse(fn () => $service->importer($import, $u), 'Corrigez les erreurs');
+    expect($this->cible->fresh()->versionCourante()->budget_total)->toBe('0.00');
 });

@@ -9,6 +9,7 @@ return [
         ['Tableau de bord', 'tableau-de-bord', [], null, 'speedometer2'],
     ],
     'PTBA' => [
+        ['Projets PIP', 'projets.index', [], 'projets.consulter', 'kanban'],
         ['Plans de travail (PTBA)', 'ptbas.index', [], 'ptba.consulter', 'journal-richtext'],
         ['Créer un PTBA', 'ptbas.create', [], 'ptba.saisir', 'plus-circle'],
         ['TDR', 'tdrs.index', [], 'tdr.consulter', 'file-earmark-richtext'],

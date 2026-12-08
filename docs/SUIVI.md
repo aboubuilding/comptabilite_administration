@@ -2,7 +2,7 @@
 
 ## Refonte demandée le 2026-12-08 (circuits, événements, projets PIP)
 Source : prompt de l'utilisateur du 2026-12-08 (rôle, contraintes, 18 règles métier, lots 0 à 12).
-Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Aucun lot n'est ouvert.
+Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Lot 2 livré, en attente de validation.
 Six points contredisent des décisions validées (audit §2, état **C**) : validation, niveau Résultat, statuts du PTBA,
 accès de l'administrateur général, séparation des tâches, jQuery et AJAX.
 
@@ -24,7 +24,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 0 | Phase 0 : audit et conception | fait, décisions prises le 2026-12-08 |
 | 0 | Corrections de sécurité urgentes | aucune faille critique relevée ; Policies et FormRequests proposées au lot 1 |
 | 1 | Organisations, utilisateurs, permissions, isolation, audit | validé le 2026-12-08 (« continuer ») ; branche `lot-1-acces-audit` |
-| 2 | Exercices et projets PIP | à faire |
+| 2 | Exercices et projets PIP | livré le 2026-12-08, à valider ; branche `lot-2-projets` |
 | 3 | PTBA, sources de financement, programmation mensuelle | à faire |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | à faire |
 | 5 | Circuits paramétrables et versionnés | à faire |
@@ -57,7 +57,31 @@ complète, mise à jour de ce fichier.
   convertir au fil des lots.
 - Vérifié : Pest 102/102 ; Playwright 16/16 (scénario 03 corrigé : bouton « Modèle détaillé », renommé le 2026-12-07).
 
-**Prochaine action :** accord de l'utilisateur sur le plan du lot 2.
+### Lot 2 (2026-12-08) : projets PIP
+- Décision de l'utilisateur (« A ») : la somme des budgets en vigueur des PTBA d'un projet ne dépasse **jamais** son
+  coût total ; tout dépassement est bloqué.
+- Table `projets` (code unique par organisation, intitulé, description, rubrique PIP, direction, période, coût total
+  `DECIMAL(18,2)`, statut « En cours » / « Clôturé » avec motif). `ptbas.projet_id` facultatif (clé composite avec
+  l'organisation) et unicité (organisation, projet, exercice). Permissions `projets.consulter` (tous les profils) et
+  `projets.gerer` (administrateur, comptable), ajoutées aux rôles existants par la migration (additive).
+- Règles (`ProjetService`) : un PTBA par projet et par exercice ; plusieurs PTBA « hors projet » admis ; l'exercice
+  du PTBA chevauche la période du projet ; on ne rattache rien à un projet clôturé, qui ne se modifie plus ; le coût
+  total ne descend pas sous le budget programmé ; la période ne se resserre pas en excluant un PTBA rattaché.
+  Contrôle du plafond à chaque écriture du budget en vigueur (`StructurePtbaService::ecrire`, donc aussi l'import,
+  qui le signale dès la prévisualisation) et à chaque rattachement (`PtbaService::creer/modifier`).
+- Ordre des verrous : PTBA → **projet** → ligne → … (noté dans CLAUDE.md, règle 3).
+- Écrans : menu PTBA → « Projets PIP » (liste filtrable avec coût, budget programmé, budget de l'exercice) ; fiche
+  (PTBA par exercice avec budget, engagé, décaissé ; programmé et reste à programmer ; pièces jointes) ; formulaire
+  en page envoyé en AJAX ; clôture et réouverture motivées en fenêtre modale AJAX. Liste des PTBA : colonne
+  « Projet PIP » et filtre « PTBA hors projet » ; champ « Projet PIP » dans le formulaire du PTBA.
+- `ProjetPolicy`, `ProjetRequest`, `StatutProjetRequest`.
+- Tests : `tests/Feature/ProjetTest.php` (6), cas d'import dans `ImportFormatMinistereTest`, scénario E2E
+  `e2e/05-projets.spec.ts`.
+- Restes : la duplication d'un PTBA ne reprend pas son projet (à rattacher pour le nouvel exercice) ; pas encore de
+  projets dans le jeu de démonstration ni dans les états imprimables (lot 12).
+- Vérifié : Pest 109/109 ; Playwright 17/17.
+
+**Prochaine action :** validation du lot 2 par l'utilisateur, puis plan du lot 3.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.

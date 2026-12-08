@@ -9,7 +9,7 @@
 
     <div class="carte"><div class="carte-corps d-flex flex-wrap gap-3 align-items-center">
         <x-statut :statut="$ptba->statut" data-testid="statut-ptba" />
-        <span><i aria-hidden="true" class="bi bi-diagram-2"></i> {{ $ptba->direction->libelle }}</span><span>Exercice {{ $ptba->exercice->annee }}</span>
+        <span><i aria-hidden="true" class="bi bi-diagram-2"></i> {{ $ptba->direction->libelle }}</span><span>Exercice {{ $ptba->exercice->annee }}</span><span><i aria-hidden="true" class="bi bi-kanban"></i> @if ($ptba->projet)Projet <a href="{{ route('projets.show', $ptba->projet) }}">{{ $ptba->projet->code }}</a>@else PTBA hors projet @endif</span>
         <span>@date($ptba->date_debut) → @date($ptba->date_fin)</span><span>Responsable : {{ $ptba->responsable->name }}</span>
         @if ($initial)
             <form method="GET" class="ms-auto d-flex gap-1 align-items-center">

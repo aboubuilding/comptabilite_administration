@@ -23,6 +23,7 @@ class PtbaRequest extends FormRequest
             'date_debut' => ['nullable', 'date'],
             'date_fin' => ['nullable', 'date'],
             'financement_partiel_autorise' => ['nullable', 'boolean'],
+            'projet_id' => ['nullable', Regles::existe('projets')],
         ];
     }
 }
