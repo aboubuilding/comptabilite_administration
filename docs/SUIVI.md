@@ -2,7 +2,7 @@
 
 ## Refonte demandée le 2026-12-08 (circuits, événements, projets PIP)
 Source : prompt de l'utilisateur du 2026-12-08 (rôle, contraintes, 18 règles métier, lots 0 à 12).
-Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Lots 1 et 2 validés ; lot 3 livré, à valider.
+Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Lots 1, 2 et 3 validés.
 Six points contredisent des décisions validées (audit §2, état **C**) : validation, niveau Résultat, statuts du PTBA,
 accès de l'administrateur général, séparation des tâches, jQuery et AJAX.
 
@@ -25,7 +25,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 0 | Corrections de sécurité urgentes | aucune faille critique relevée ; Policies et FormRequests proposées au lot 1 |
 | 1 | Organisations, utilisateurs, permissions, isolation, audit | validé le 2026-12-08 (« continuer ») ; branche `lot-1-acces-audit` |
 | 2 | Exercices et projets PIP | validé le 2026-12-08 (« ok je valide ») ; branche `lot-2-projets` |
-| 3 | PTBA, sources de financement, programmation mensuelle | livré le 2026-12-08, à valider ; branche `lot-3-financements` |
+| 3 | PTBA, sources de financement, programmation mensuelle | validé le 2026-12-08 (« ok ») ; branche `lot-3-financements` |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | à faire |
 | 5 | Circuits paramétrables et versionnés | à faire |
 | 6 | Événements d'exécution, pièces, annulations | à faire |
@@ -115,7 +115,7 @@ complète, mise à jour de ce fichier.
   respecte les crédits de l'activité, la part de la composante n'est contrôlée qu'à la budgétisation.
 - Vérifié : Pest 118/118 ; Playwright 18/18.
 
-**Prochaine action :** validation du lot 3 par l'utilisateur, puis plan du lot 4.
+**Prochaine action :** accord de l'utilisateur sur le plan du lot 4 (branche `lot-4-import-export`).
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
