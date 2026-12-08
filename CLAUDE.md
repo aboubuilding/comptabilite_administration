@@ -5,7 +5,9 @@ Priorités : fiabilité des montants > traçabilité > sécurité des accès > s
 
 ## Début de session
 Lire `docs/SUIVI.md`, puis seulement ce qui sert à la phase en cours
-(`docs/CONCEPTION.md`, `docs/ANALYSE_REFERENCE.md`).
+(`docs/audit.md` pour la refonte du 2026-12-08, `docs/CONCEPTION.md`, `docs/ANALYSE_REFERENCE.md`).
+Refonte en cours (circuits versionnés, événements, projets PIP) : tant que ses questions ne sont pas tranchées,
+les règles ci-dessous restent en vigueur. Modèle Excel de référence : `ptba.xlsx` (racine).
 Le cahier des charges est le message initial de l'utilisateur ; sa synthèse est dans `docs/`.
 Une phase n'est ouverte qu'après validation explicite, notée dans `docs/SUIVI.md`.
 
@@ -33,7 +35,8 @@ Une phase n'est ouverte qu'après validation explicite, notée dans `docs/SUIVI.
 ## Architecture
 Contrôleurs minces → FormRequests → Services → Repositories (interfaces dans
 `App\Repositories\Interfaces`) → Models. Policies, Gates, Middleware pour les droits.
-Trois profils (`config/droits.php`) : Administrateur, Directeur (consulte), Comptable (consulte et
+Administrateur général (plateforme) : lecture et écriture dans toutes les organisations, chaque action
+journalisée. Trois profils d'organisation (`config/droits.php`) : Administrateur, Directeur (consulte), Comptable (consulte et
 saisit). Ne jamais tester le nom d'un rôle : seules les permissions comptent.
 
 ## Règles non négociables
@@ -44,11 +47,14 @@ saisit). Ne jamais tester le nom d'un rôle : seules les permissions comptent.
    Ordre des verrous : PTBA → ligne → source → marché → TDR → engagement → mandat → décaissement.
 4. Aucune suppression physique d'une saisie de dépense : correction ou annulation motivée et tracée.
 5. Journal d'audit en ajout seul.
-6. Aucun circuit de validation (retiré à la demande de l'utilisateur) : une saisie compte dès
-   son enregistrement ; les dépassements (crédits, TDR, marché, budget de composante) sont bloqués.
+6. Validation facultative, par phase du circuit, décochée par défaut : sans elle, une saisie compte dès son
+   enregistrement ; avec elle, l'événement réserve son montant en attente, ne compte qu'une fois validé, et
+   son auteur ne le valide pas. Les dépassements (crédits, TDR, marché, enveloppes par source) sont bloqués.
 7. Taux agrégés sur les montants cumulés, jamais en moyenne de taux.
 
 ## Interface
+AJAX avec jQuery (décidé le 2026-12-08), installé par npm, servi en local : jeton CSRF, erreurs 422 sous les champs,
+bouton désactivé pendant l'envoi.
 Formulaire de moins de 5 champs en fenêtre modale (sauf connexion), deux champs par ligne,
 en-tête par groupe de champs, icône sur chaque bouton (contrôlé par `tests/Support/ReglesInterface.php`).
 

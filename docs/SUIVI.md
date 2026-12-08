@@ -1,5 +1,46 @@
 # Suivi du projet
 
+## Refonte demandée le 2026-12-08 (circuits, événements, projets PIP)
+Source : prompt de l'utilisateur du 2026-12-08 (rôle, contraintes, 18 règles métier, lots 0 à 12).
+Il l'emporte sur le cahier des charges. **Phase 0 faite et tranchée : [audit.md](audit.md).** Aucun lot n'est ouvert.
+Six points contredisent des décisions validées (audit §2, état **C**) : validation, niveau Résultat, statuts du PTBA,
+accès de l'administrateur général, séparation des tâches, jQuery et AJAX.
+
+Décisions de l'utilisateur (2026-12-08) :
+- Hiérarchie : **PTBA → Composante → Activité** (pas de niveau Résultat ; Q2). Évaluation à deux niveaux : activité
+  sur ses résultats attendus (livrables, cibles) ; composante par agrégation pondérée par le poids des activités.
+- Interface : **jQuery + AJAX** (Q4), paquet npm servi en local, accord donné pour ce nouveau paquet.
+- Q1 : aucune validation par défaut ; option « validation nécessaire » par phase du circuit.
+- Q3 : circuit par défaut Ordonnancement → Engagement → Décaissement.
+- Q5 : administrateur général en lecture et écriture partout ; chaque action journalisée (qui, quoi, quand).
+- Q6 : pas de cycle de statut du PTBA ; un PTBA importé vaut version validée.
+- Q7 : répartition par source à chaque niveau (PTBA, composante, activité) ; un niveau inférieur s'inscrit dans
+  l'enveloppe par source du niveau supérieur quand elle est définie ; l'exécution respecte ces répartitions.
+- Q8, Q10, Q11, Q12 : propositions acceptées. Q9 : FCFA par défaut.
+- Détail : `audit.md` §8. **Phase 0 close.**
+
+| Lot | Contenu | État |
+|---|---|---|
+| 0 | Phase 0 : audit et conception | fait, décisions prises le 2026-12-08 |
+| 0 | Corrections de sécurité urgentes | aucune faille critique relevée ; Policies et FormRequests proposées au lot 1 |
+| 1 | Organisations, utilisateurs, permissions, isolation, audit | à faire |
+| 2 | Exercices et projets PIP | à faire |
+| 3 | PTBA, sources de financement, programmation mensuelle | à faire |
+| 4 | Import Excel (réimport sans doublons), export Excel et PDF | à faire |
+| 5 | Circuits paramétrables et versionnés | à faire |
+| 6 | Événements d'exécution, pièces, annulations | à faire |
+| 7 | Suivi par activité et source, consolidation, détail au clic | à faire |
+| 8 | Suivi physique | à faire |
+| 9 | Fournisseurs et bénéficiaires | à faire |
+| 10 | Dépenses hors PIP et circuit de validation | à faire |
+| 11 | Tableaux de bord organisation et administrateur | à faire |
+| 12 | Rapports Excel et PDF (15) | à faire |
+
+Méthode : un lot à la fois, plan court validé, branche Git dédiée, tests du lot (nominal, refus, isolation), suite
+complète, mise à jour de ce fichier.
+
+**Prochaine action :** accord de l'utilisateur sur le plan du lot 1.
+
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
 
