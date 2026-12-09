@@ -28,7 +28,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 3 | PTBA, sources de financement, programmation mensuelle | validé le 2026-12-08 (« ok ») ; branche `lot-3-financements` |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | validé le 2026-12-08 (« OUI j valide ») ; branche `lot-4-import-export` |
 | 5 | Circuits paramétrables et versionnés | validé le 2026-12-08 (« ok ») ; branche `lot-5-circuits` |
-| 6 | Événements d'exécution, pièces, annulations | 6a validé le 2026-12-08 (« je valide le lot ») ; branche `lot-6-evenements` ; 6b à faire |
+| 6 | Événements d'exécution, pièces, annulations | 6a validé le 2026-12-08 (« je valide le lot ») ; branche `lot-6-evenements` ; 6b (devises) fait, en attente de validation ; branche `lot-6b-devises` |
 | 7 | Suivi par activité et source, consolidation, détail au clic | à faire |
 | 8 | Suivi physique | à faire |
 | 9 | Fournisseurs et bénéficiaires | à faire |
@@ -228,7 +228,33 @@ complète, mise à jour de ce fichier.
   toujours en contre-valeur XOF.
 - Écart assumé : les lignes budgétaires techniques des activités restent (pas de retrait prévu).
 
-**Prochaine action :** réalisation du lot 6b (branche `lot-6b-devises`).
+### Lot 6b (2026-12-09) : devises
+- Migration additive `create_devises` : table `devises` (code ISO unique par organisation, libellé, parité facultative,
+  référence, actif ; XOF, EUR à 655,957 et USD créés pour chaque organisation existante et à l'activation des
+  nouvelles) ; sur `evenements` : `devise_id` (clé composite), `montant_devise` et `taux` `DECIMAL(18,6)`, remplis pour
+  l'existant (XOF, taux 1). Contraintes CHECK : taux > 0, montant en devise non nul et positif pour une réalisation,
+  XOF seule référence (parité 1, active). Permission `devises.gerer` (administrateur).
+- Principe : `evenements.montant` reste la **contre-valeur XOF** (montant en devise × taux, arrondi au centime, demi
+  supérieur, `Argent::convertir`) ; tous les contrôles, cumuls, états et exports restent donc en XOF sans changement.
+- `DepenseService` : devise (XOF par défaut) et taux à chaque saisie (taux forcé à 1 en XOF ; sinon obligatoire,
+  positif, 6 décimales, devise active) ; une correction reprend devise et taux de la saisie corrigée, le nouveau
+  montant s'exprimant dans cette devise ; écart en XOF = nouvelle contre-valeur − net, jamais nul. Décision B :
+  les phases d'une dépense peuvent changer de devise ou de taux, la comparaison se fait en XOF.
+- Écrans : champs Devise, Taux et contre-valeur indicative dans les fenêtres de saisie (module `resources/js/devises.js`,
+  calcul en entiers, aucun script en ligne) ; fiche et parcours d'audit montrent « 1 000 EUR × 655,957 » ; référentiel
+  « Devises » (Administration, fenêtre modale). Démonstration : un appui technique en euros (engagement et décaissement).
+- Enveloppe de la composante : aucune règle nouvelle, elle découle des plafonds du lot 3 (activités ≤ part de la
+  composante par source ; crédit jamais sous le décaissé) ; prouvée par un test d'exécution.
+- Tests : `tests/Feature/DeviseTest.php` (10 : défauts par organisation, conversion et contrôle en XOF, refus,
+  corrections, contraintes en base, référentiel et droits, AJAX et affichage, isolation, enveloppe de la composante) ;
+  E2E `e2e/02b-devises.spec.ts` (saisie en euro avec contre-valeur, rectification, gestion des devises) ; E2E 02 et 04
+  adaptés au libellé « Montant ».
+
+- Vérifié : Pest 140/140 ; Playwright 22/22. Base de travail `gestion_ptba` réinitialisée et démonstration régénérée.
+- Incident sans suite : un run Playwright s'est étendu sur plusieurs heures (poste en veille, `ERR_NETWORK_IO_SUSPENDED`) et
+  le scénario 04 a expiré ; relancé seul puis en suite complète, il passe.
+
+**Prochaine action :** validation du lot 6b par l'utilisateur.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.

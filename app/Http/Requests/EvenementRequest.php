@@ -22,6 +22,8 @@ class EvenementRequest extends FormRequest
         return [
             'montant' => ['required', 'string', 'max:30'],
             'date_evenement' => ['required', 'date'],
+            'devise_id' => ['nullable', Regles::existe('devises')],
+            'taux' => ['nullable', 'string', 'max:20'],
             'facture_id' => ['nullable', Regles::existe('factures')],
             'compte_tresorerie_id' => ['nullable', Regles::existe('comptes_tresorerie')],
             'mode_paiement' => ['nullable', Rule::in(array_keys(Evenement::MODES_PAIEMENT))],
@@ -36,7 +38,7 @@ class EvenementRequest extends FormRequest
 
     public static function libelles(): array
     {
-        return ['date_evenement' => 'date', 'compte_tresorerie_id' => 'compte de trésorerie', 'mode_paiement' => 'mode de paiement',
+        return ['date_evenement' => 'date', 'devise_id' => 'devise', 'taux' => 'taux de change', 'compte_tresorerie_id' => 'compte de trésorerie', 'mode_paiement' => 'mode de paiement',
             'reference_transaction' => 'référence de la transaction', 'service_fait_le' => 'date du service fait', 'pieces.*' => 'pièce'];
     }
 

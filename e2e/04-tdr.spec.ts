@@ -34,7 +34,7 @@ test('TDR : créé depuis une activité, décaissé sans le dépasser, avec ses 
     await choisirOption(page, 'Ligne budgétaire et source de financement', /A1\.1 .* — ETAT /);
     await page.getByLabel('Objet').fill('Location de salle E2E');
     await choisirOption(page, 'Fournisseur', /Bureautique/);
-    await page.getByLabel('Montant (FCFA)').fill('1 200 000');
+    await page.getByLabel('Montant *', { exact: true }).fill('1 200 000');
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     // Seul le décaissement est plafonné par le TDR : l'ordonnancement et l'engagement le dépassent sans effet sur les crédits.
     await expect(page.locator('h1')).toContainText('Dépense DEP-');
@@ -42,7 +42,7 @@ test('TDR : créé depuis une activité, décaissé sans le dépasser, avec ses 
     const saisie = async (rang: number, montant: string) => {
         await page.getByTestId(`saisir-${rang}`).click();
         const fenetre = page.locator('.modal.show');
-        await fenetre.getByLabel('Montant (FCFA)').fill(montant);
+        await fenetre.getByLabel('Montant *', { exact: true }).fill(montant);
         if (rang === 3) {
             const compte = fenetre.getByLabel('Compte ou caisse');
             await compte.selectOption((await compte.locator('option', { hasText: /BQ1/ }).first().getAttribute('value'))!);

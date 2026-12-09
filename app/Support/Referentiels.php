@@ -73,6 +73,17 @@ final class Referentiels
                     'type' => ['libelle' => 'Type', 'options' => M\CompteTresorerie::TYPES, 'regles' => ['required', 'in:banque,caisse'], 'liste' => true],
                     'numero_compte' => ['libelle' => 'Numéro de compte', 'regles' => ['nullable', 'string', 'max:60']],
                     'actif' => $actif]],
+            'devises' => fn ($m) => ['modele' => M\Devise::class, 'titre' => 'Devises', 'consulter' => 'engagements.consulter', 'gerer' => 'devises.gerer', 'recherche' => ['code', 'libelle'], 'tri' => 'code',
+                'champs' => [
+                    'code' => ['libelle' => 'Code ISO', 'regles' => ['required', 'string', 'size:3', 'regex:/^[A-Z]{3}$/', Regles::unique('devises', 'code', $m?->id)], 'liste' => true],
+                    'libelle' => $libelle,
+                    'parite' => ['libelle' => 'Parité en FCFA (taux proposé, facultatif)', 'regles' => ['nullable', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,6'], 'liste' => true],
+                    'actif' => $actif],
+                'controle' => function (array $d, ?M\Devise $m) {
+                    RegleMetier::si(! $m && $d['code'] === M\Devise::REFERENCE, 'La devise de référence XOF existe déjà.');
+                    RegleMetier::si($m?->reference && ($d['code'] !== M\Devise::REFERENCE || ! $d['actif'] || $d['parite'] === null || bccomp((string) $d['parite'], '1', 6) !== 0),
+                        'La devise de référence XOF garde son code, sa parité de 1 et reste active.');
+                }],
             'categories' => fn ($m) => ['modele' => M\CategorieDepense::class, 'titre' => 'Catégories de dépenses', 'consulter' => 'hors_ptba.consulter', 'gerer' => 'hors_ptba.gerer', 'recherche' => ['code', 'libelle'], 'tri' => 'code',
                 'champs' => ['code' => $code('categories_depenses', $m), 'libelle' => $libelle, 'actif' => $actif]],
             'rubriques-pip' => fn ($m) => ['modele' => M\RubriquePip::class, 'titre' => 'Nomenclature PIP', 'consulter' => 'hors_ptba.consulter', 'gerer' => 'hors_ptba.gerer', 'recherche' => ['code', 'libelle'], 'tri' => 'code',

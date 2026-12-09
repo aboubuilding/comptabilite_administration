@@ -10,7 +10,7 @@ async function lancer(page: Page, montant: string, objet: string): Promise<void>
     await choisirOption(page, 'Ligne budgétaire et source de financement', LIGNE);
     await page.getByLabel('Objet').fill(objet);
     await choisirOption(page, 'Fournisseur', /Bureautique/);
-    await page.getByLabel('Montant (FCFA)').fill(montant);
+    await page.getByLabel('Montant *', { exact: true }).fill(montant);
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
 }
 
@@ -24,7 +24,7 @@ async function saisir(page: Page, rang: number): Promise<Locator> {
 
 async function payer(page: Page, montant: string, transaction: string): Promise<void> {
     const fenetre = await saisir(page, 3);
-    await fenetre.getByLabel('Montant (FCFA)').fill(montant);
+    await fenetre.getByLabel('Montant *', { exact: true }).fill(montant);
     const compte = fenetre.getByLabel('Compte ou caisse');
     await compte.selectOption((await compte.locator('option', { hasText: /BQ1/ }).first().getAttribute('value'))!);
     await fenetre.getByLabel('Mode de paiement').selectOption('virement');
@@ -58,7 +58,7 @@ test('chaîne complète sans validation : ordonnancement, engagement, décaissem
 
     // 2. Engagement du montant ordonnancé ; la phase est alors entièrement couverte.
     let fenetre = await saisir(page, 2);
-    await fenetre.getByLabel('Montant (FCFA)').fill('1500000');
+    await fenetre.getByLabel('Montant *', { exact: true }).fill('1500000');
     await fenetre.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await succes(page, 'saisie enregistrée');
     await page.goto(url);

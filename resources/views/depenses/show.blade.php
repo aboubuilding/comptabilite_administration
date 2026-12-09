@@ -43,7 +43,7 @@
 
     <x-carte titre="Saisies" :corps="false">
         <table class="table table-sm align-middle" data-testid="evenements">
-            <thead><tr><th>N°</th><th>Phase</th><th>Nature</th><th>Date</th><th class="montant">Montant</th><th>Statut</th><th>Saisi par</th><th>Détails</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Phase</th><th>Nature</th><th>Date</th><th class="montant">Montant (FCFA)</th><th>Statut</th><th>Saisi par</th><th>Détails</th><th></th></tr></thead>
             <tbody>
             @forelse ($evenements as $ev)
                 @php
@@ -54,7 +54,9 @@
                 @endphp
                 <tr data-testid="evenement-{{ $ev->id }}"><td>{{ $ev->id }}</td><td>{{ $ev->phase->libelle }}</td>
                     <td>{{ Evenement::NATURES[$ev->nature] }}@if ($ev->evenement_origine_id) <span class="small text-muted">de n° {{ $ev->evenement_origine_id }}</span>@endif</td>
-                    <td>@date($ev->date_evenement)</td><td class="montant">@nombre($ev->montant)@if ($ev->nature === 'realisation' && isset($nets[$ev->id]) && ! Argent::egal($nets[$ev->id], $ev->montant))<div class="small text-muted">net : @nombre($nets[$ev->id])</div>@endif</td>
+                    <td>@date($ev->date_evenement)</td><td class="montant">@nombre($ev->montant)
+                        @if ($ev->enDevise())<div class="small text-muted" data-testid="devise-{{ $ev->id }}">{{ Argent::formatDevise($ev->montant_devise, $ev->devise->code) }} × {{ Argent::formatCours($ev->taux) }}</div>@endif
+                        @if ($ev->nature === 'realisation' && isset($nets[$ev->id]) && ! Argent::egal($nets[$ev->id], $ev->montant))<div class="small text-muted">net : @nombre($nets[$ev->id])</div>@endif</td>
                     <td><x-statut :statut="$ev->statut" :libelles="Evenement::STATUTS" />@if ($ev->validePar)<div class="small text-muted">{{ $ev->statut === 'rejete' ? 'Rejeté' : 'Validé' }} par {{ $ev->validePar->name }}</div>@endif</td>
                     <td class="small">{{ $ev->saisisseur->name }}</td>
                     <td class="small">
@@ -144,8 +146,9 @@
             @endif
             @if ($ev->nature === 'realisation' && $ev->statut === 'valide' && $u->peut(DepenseService::permission($ev, 'annuler'), $dir))
                 <x-modale :modale-id="'rectifier-'.$ev->id" :titre="'Rectifier la saisie n° '.$ev->id" icone="pencil-square" :action="route('evenements.corriger', [$ev, 'rectification'])" ajax :caches="['jeton' => (string) \Illuminate\Support\Str::uuid()]">
-                    <p class="small text-muted col-12 mb-0">Montant actuel : @montant($nets[$ev->id]). La rectification est datée et motivée ; l'original reste inchangé.</p>
-                    <x-champ nom="montant" libelle="Nouveau montant (FCFA)" type="montant" requis />
+                    <p class="small text-muted col-12 mb-0">Montant actuel : {{ Argent::formatDevise($netsDevise[$ev->id], $ev->devise->code) }}@if ($ev->enDevise()) (au taux de {{ Argent::formatCours($ev->taux) }}, soit @montant($nets[$ev->id]))@endif.
+                        La rectification est datée et motivée ; l'original reste inchangé.</p>
+                    <x-champ nom="montant" :libelle="'Nouveau montant ('.($ev->enDevise() ? $ev->devise->code : 'FCFA').')'" type="montant" requis />
                     <x-champ nom="date_evenement" libelle="Date de la rectification" type="date" :valeur="today()" requis />
                     <x-champ nom="motif" libelle="Motif" requis minlength="5" col="col-12" />
                 </x-modale>

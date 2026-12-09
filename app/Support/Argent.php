@@ -119,6 +119,44 @@ final class Argent
         return ($negatif ? '-' : '').$entier.($dec !== '00' ? ','.$dec : '').($devise ? ' FCFA' : '');
     }
 
+    /** Contre-valeur XOF d'un montant en devise : montant × taux, arrondi au centime (demi supérieur). */
+    public static function convertir($montant, $taux): string
+    {
+        return self::d($montant)->multipliedBy(self::d($taux))->toScale(2, RoundingMode::HalfUp)->toString();
+    }
+
+    /** Taux de change saisi « 655,957 » → « 655.957000 » ; null si ce n'est pas un taux positif (6 décimales au plus). */
+    public static function normaliserCours(mixed $saisie): ?string
+    {
+        if (is_int($saisie)) {
+            $saisie = (string) $saisie;
+        }
+        if (! is_string($saisie)) {
+            return null;
+        }
+        $s = str_replace([' ', "\u{00A0}", "\u{202F}", ','], ['', '', '', '.'], trim($saisie));
+        if (! preg_match('/^\d{1,12}(\.\d{1,6})?$/', $s)) {
+            return null;
+        }
+        $cours = self::d($s)->toScale(6)->toString();
+
+        return self::cmp($cours, 0) > 0 ? $cours : null;
+    }
+
+    /** « 655.957000 » → « 655,957 ». */
+    public static function formatCours($cours): string
+    {
+        $s = rtrim(rtrim(self::d($cours)->toScale(6)->toString(), '0'), '.');
+
+        return str_replace('.', ',', $s);
+    }
+
+    /** Montant dans sa devise : « 1 000 EUR », ou « 1 000 FCFA » pour la devise de référence. */
+    public static function formatDevise($v, ?string $code): string
+    {
+        return $code === null || $code === 'XOF' ? self::format($v) : self::format($v, false).' '.$code;
+    }
+
     public static function formatTaux(?string $taux): string
     {
         return $taux === null ? '—' : str_replace('.', ',', $taux).' %';

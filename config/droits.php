@@ -10,6 +10,7 @@ $permissions = [
         'organisation.gerer' => 'Gérer la fiche et les paramètres de l\'organisation',
         'directions.gerer' => 'Gérer les directions et services',
         'exercices.gerer' => 'Gérer les exercices budgétaires',
+        'devises.gerer' => 'Gérer les devises et leurs parités',
         'utilisateurs.gerer' => 'Gérer les utilisateurs',
     ],
     'Projets PIP' => [

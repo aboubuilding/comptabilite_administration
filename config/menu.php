@@ -54,6 +54,7 @@ return [
         ['Directions', 'referentiels.index', ['directions'], 'directions.gerer', 'diagram-2'],
         ['Services', 'referentiels.index', ['services'], 'directions.gerer', 'people'],
         ['Exercices budgétaires', 'referentiels.index', ['exercices'], 'exercices.gerer', 'calendar3'],
+        ['Devises', 'referentiels.index', ['devises'], 'devises.gerer', 'currency-exchange'],
         ['Utilisateurs', 'admin.utilisateurs.index', [], 'utilisateurs.gerer', 'person-gear'],
     ],
 ];

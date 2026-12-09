@@ -8,6 +8,7 @@ use App\Models\Circuit;
 use App\Models\CircuitPhase;
 use App\Models\CircuitVersion;
 use App\Models\CompteTresorerie;
+use App\Models\Devise;
 use App\Models\ElementVersion;
 use App\Models\Evenement;
 use App\Models\Exercice;
@@ -45,7 +46,9 @@ use Illuminate\Support\Facades\DB;
  *  - une phase ne dépasse jamais ce qui est validé dans la phase précédente de la même dépense ;
  *  - plafonds du TDR et du marché contrôlés sur le décaissement ;
  *  - validation facultative par phase : l'événement attend la décision d'un autre utilisateur ;
- *  - pièces obligatoires quand la phase en exige ; correction par rectification ou annulation motivée, datée.
+ *  - pièces obligatoires quand la phase en exige ; correction par rectification ou annulation motivée, datée ;
+ *  - devises (lot 6b) : une saisie peut être en devise, avec son taux ; « montant » est sa contre-valeur XOF et
+ *    tous les contrôles portent sur elle. Une correction garde la devise et le taux de la saisie corrigée.
  *
  * Ordre des verrous : PTBA → projet PIP → ligne → source → marché → TDR → dépense.
  */
@@ -215,14 +218,20 @@ class DepenseService
             RegleMetier::si($o->nature !== 'realisation' || $o->statut !== 'valide', 'Seule une saisie validée se rectifie ou s\'annule.');
             RegleMetier::si($o->corrections()->where('statut', 'en_attente')->exists(), 'Une correction de cette saisie attend déjà sa validation.');
             $net = $this->netSaisie($o);
+            $netDevise = $this->netSaisieDevise($o);
+            $code = $o->devise->code;
             if ($nature === 'annulation') {
                 RegleMetier::si(! Argent::positif($net), 'Cette saisie est déjà annulée.');
                 $ecart = Argent::moins('0', $net);
+                $ecartDevise = Argent::moins('0', $netDevise);
             } else {
+                // Le nouveau montant est exprimé dans la devise de la saisie corrigée, converti à son taux.
                 $nouveau = Argent::normaliser($d['montant'] ?? null);
                 RegleMetier::si($nouveau === null || Argent::cmp($nouveau, 0) < 0, 'Le nouveau montant doit être un nombre positif ou nul.');
-                RegleMetier::si(Argent::egal($nouveau, $net), 'Le nouveau montant est identique au montant actuel ('.Argent::format($net).').');
-                $ecart = Argent::moins($nouveau, $net);
+                RegleMetier::si(Argent::egal($nouveau, $netDevise), 'Le nouveau montant est identique au montant actuel ('.Argent::formatDevise($netDevise, $code).').');
+                $ecartDevise = Argent::moins($nouveau, $netDevise);
+                $ecart = Argent::moins(Argent::convertir($nouveau, $o->taux), $net);
+                RegleMetier::si(Argent::egal($ecart, 0), 'Cet écart est trop faible pour changer la contre-valeur en FCFA.');
             }
             $date = (string) $d['date_evenement'];
             RegleMetier::si($date < $o->date_evenement->toDateString(), 'Une correction ne peut pas précéder la saisie qu\'elle corrige.');
@@ -231,6 +240,7 @@ class DepenseService
             $ev = new Evenement([
                 'operation_id' => $op->id, 'circuit_phase_id' => $phase->id, 'type_phase' => $phase->type, 'ordre_phase' => $phase->ordre,
                 'nature' => $nature, 'evenement_origine_id' => $o->id, 'montant' => $ecart, 'date_evenement' => $date,
+                'devise_id' => $o->devise_id, 'montant_devise' => $ecartDevise, 'taux' => $o->taux,
                 'motif' => trim($d['motif']), 'facture_id' => $o->facture_id, 'compte_tresorerie_id' => $o->compte_tresorerie_id,
                 'mode_paiement' => $o->mode_paiement,
             ]);
@@ -241,7 +251,7 @@ class DepenseService
             $this->exigerOuvert($op);
             $ev->save();
             $this->controler($op, $ev);
-            Journal::tracer($nature, $o, null, ['ecart' => $ecart], trim($d['motif']));
+            Journal::tracer($nature, $o, null, ['ecart' => $ecart] + ($code !== Devise::REFERENCE ? ['ecart_devise' => $ecartDevise.' '.$code] : []), trim($d['motif']));
 
             return $ev;
         });
@@ -298,6 +308,12 @@ class DepenseService
         return Argent::plus($origine->montant, Argent::somme($origine->corrections()->where('statut', 'valide')->pluck('montant')));
     }
 
+    /** Montant actuel d'une saisie dans sa devise. */
+    public function netSaisieDevise(Evenement $origine): string
+    {
+        return Argent::plus($origine->montant_devise, Argent::somme($origine->corrections()->where('statut', 'valide')->pluck('montant_devise')));
+    }
+
     // ---------------------------------------------------------------- Écriture interne
 
     private function enregistrer(Operation $op, CircuitPhase $phase, string $nature, array $d, User $user, array $fichiers): Evenement
@@ -324,10 +340,14 @@ class DepenseService
         $montant = Argent::normaliser($d['montant'] ?? null);
         RegleMetier::si($montant === null || ! Argent::positif($montant), 'Le montant doit être un nombre positif.');
         RegleMetier::si(blank($d['date_evenement'] ?? null), 'La date est obligatoire.');
+        [$devise, $taux] = $this->deviseEtTaux($d);
+        $contreValeur = Argent::convertir($montant, $taux);
+        RegleMetier::si(! Argent::positif($contreValeur), 'La contre-valeur en FCFA de ce montant est nulle.');
         $facture = ($d['facture_id'] ?? null) ?: null;
         RegleMetier::si($facture && ! $op->marche_id, 'Une facture se rattache à une dépense liée à un marché.');
         $champs = [
-            'montant' => $montant, 'date_evenement' => $d['date_evenement'], 'facture_id' => $facture,
+            'montant' => $contreValeur, 'devise_id' => $devise->id, 'montant_devise' => $montant, 'taux' => $taux,
+            'date_evenement' => $d['date_evenement'], 'facture_id' => $facture,
             'service_fait_le' => ($d['service_fait_le'] ?? null) ?: null, 'observations' => $d['observations'] ?? null,
             'compte_tresorerie_id' => null, 'mode_paiement' => null, 'reference_transaction' => null,
         ];
@@ -343,6 +363,25 @@ class DepenseService
         }
 
         return $champs;
+    }
+
+    /**
+     * Devise de la saisie (XOF par défaut) et taux : 1 pour la devise de référence ; sinon taux saisi obligatoire.
+     *
+     * @return array{0: Devise, 1: string}
+     */
+    private function deviseEtTaux(array $d): array
+    {
+        $devise = ($d['devise_id'] ?? null) ? Devise::findOrFail($d['devise_id']) : Devise::reference();
+        if ($devise->reference) {
+            return [$devise, '1.000000'];
+        }
+        RegleMetier::si(! $devise->actif, 'La devise '.$devise->code.' est inactive.');
+        RegleMetier::si(blank($d['taux'] ?? null), 'Le taux de change est obligatoire pour une saisie en '.$devise->code.'.');
+        $taux = Argent::normaliserCours($d['taux']);
+        RegleMetier::si($taux === null, 'Le taux de change doit être un nombre positif (6 décimales au plus).');
+
+        return [$devise, $taux];
     }
 
     /** Une référence de transaction ne sert qu'une fois par compte (la base le garantit aussi). */

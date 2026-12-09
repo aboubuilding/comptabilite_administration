@@ -11,6 +11,7 @@ use App\Models\CategorieDepense;
 use App\Models\Circuit;
 use App\Models\CircuitPhase;
 use App\Models\CompteTresorerie;
+use App\Models\Devise;
 use App\Models\Direction;
 use App\Models\Evenement;
 use App\Models\Exercice;
@@ -237,7 +238,9 @@ class DemoSeeder extends Seeder
         $d4 = $engager('A2.1', 'UE', '7000000', '2026-06-08', 'Étude diagnostique', 'F004', ['tdr_id' => $tdrEtude->id]);
         $engager('A2.2', 'ETAT', '4500000', '2026-07-14', 'Ateliers de restitution', 'F004', ['tdr_id' => $tdrAteliers->id]);
         $engager('A1.2', 'ETAT', '3000000', '2026-11-12', 'Mobilier de salle', 'F002', ['tdr_id' => $tdrCentre->id]);
-        $engager('A2.1', 'PNUD', '2500000', '2026-11-18', 'Appui technique', 'F003', ['tdr_id' => $tdrEtude->id]);
+        // Saisie en devise (lot 6b) : appui technique facturé en euros, au taux de la parité fixe.
+        $euro = ['devise_id' => Devise::where('code', 'EUR')->value('id'), 'taux' => '655,957'];
+        $appui = $engager('A2.1', 'PNUD', '3800', '2026-11-18', 'Appui technique facturé en euros', 'F003', ['tdr_id' => $tdrEtude->id] + $euro);
         $errone = $engager('A2.2', 'BM', '1000000', '2026-11-20', 'Reprographie saisie en double', 'F002');
         $depenses->corriger(Evenement::where('operation_id', $errone->id)->firstOrFail(), 'annulation', ['date_evenement' => '2026-11-21', 'motif' => 'Saisie en double (DÉMO)'], $this->par('comptable'));
 
@@ -251,6 +254,8 @@ class DemoSeeder extends Seeder
         $payer($d3, '6000000', '2026-07-15', 'VIR-DEMO-0003');
         $payer($d3, '2000000', '2026-09-02', 'VIR-DEMO-0004');
         $payer($d4, '4000000', '2026-09-20', 'VIR-DEMO-0005');
+        $saisir($appui, 'engagement', '3800', '2026-11-20', $euro, 'service_fait');
+        $saisir($appui, 'decaissement', '2000', '2026-11-27', $euro + ['mode_paiement' => 'virement', 'compte_tresorerie_id' => $comptes['banque']->id, 'reference_transaction' => 'VIR-DEMO-EUR-0001'], 'paiement');
 
         // Rectification datée : le reliquat de l'étude est libéré (l'ancien « dégagement »).
         $depenses->corriger(Evenement::where('operation_id', $d4->id)->orderBy('id')->firstOrFail(), 'rectification',

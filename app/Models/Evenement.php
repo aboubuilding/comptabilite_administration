@@ -9,6 +9,7 @@ use App\Support\Audit\Auditable;
 /**
  * Saisie datée d'une phase d'une dépense. Une réalisation est positive ; une rectification (signée) ou une
  * annulation (négative) corrige une réalisation à sa propre date, sans effacer l'original.
+ * Montant : contre-valeur XOF (montant_devise × taux, arrondi au centime) ; tous les contrôles et cumuls portent sur elle.
  * Si la phase exige une validation, l'événement est « en attente » jusqu'à la décision d'un autre utilisateur.
  */
 class Evenement extends Modele implements Dossier
@@ -28,7 +29,18 @@ class Evenement extends Modele implements Dossier
 
     protected $table = 'evenements';
 
-    protected $casts = ['montant' => 'decimal:2', 'date_evenement' => 'date', 'service_fait_le' => 'date', 'valide_le' => 'datetime'];
+    protected $casts = ['montant' => 'decimal:2', 'montant_devise' => 'decimal:2', 'taux' => 'decimal:6', 'date_evenement' => 'date', 'service_fait_le' => 'date', 'valide_le' => 'datetime'];
+
+    /** Devise de la saisie ; « montant » est toujours la contre-valeur XOF de « montant_devise » au « taux ». */
+    public function devise()
+    {
+        return $this->belongsTo(Devise::class);
+    }
+
+    public function enDevise(): bool
+    {
+        return $this->devise && ! $this->devise->reference;
+    }
 
     public function operation()
     {

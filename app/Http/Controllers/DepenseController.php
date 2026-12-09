@@ -95,7 +95,7 @@ class DepenseController extends Controller
             'directionsListe' => M\Direction::where('actif', true)->orderBy('code')->pluck('libelle', 'id'),
             'categories' => M\CategorieDepense::where('actif', true)->orderBy('code')->pluck('libelle', 'id'),
             'rubriques' => M\RubriquePip::where('actif', true)->orderBy('code')->pluck('libelle', 'id'),
-            'comptes' => $this->comptes(), 'factures' => collect(),
+            'comptes' => $this->comptes(), 'factures' => collect(), 'devises' => M\Devise::choix(),
             'jeton' => (string) Str::uuid(),
         ]);
     }
@@ -133,15 +133,17 @@ class DepenseController extends Controller
     {
         Droits::exiger($request->user(), 'engagements.consulter', $operation->direction_id);
         $operation->load(['ligne', 'source', 'ptba', 'exercice', 'direction', 'categorie', 'rubriquePip', 'fournisseur', 'marche', 'tdr', 'createur', 'circuitVersion.circuit']);
-        $evenements = M\Evenement::with(['saisisseur', 'validePar', 'facture', 'compte', 'phase'])->where('operation_id', $operation->id)->orderBy('id')->get();
+        $evenements = M\Evenement::with(['saisisseur', 'validePar', 'facture', 'compte', 'phase', 'devise'])->where('operation_id', $operation->id)->orderBy('id')->get();
         $nets = $evenements->where('nature', 'realisation')->mapWithKeys(fn ($e) => [$e->id => Argent::plus($e->montant,
             Argent::somme($evenements->where('evenement_origine_id', $e->id)->where('statut', 'valide')->pluck('montant')))]);
+        $netsDevise = $evenements->where('nature', 'realisation')->mapWithKeys(fn ($e) => [$e->id => Argent::plus($e->montant_devise,
+            Argent::somme($evenements->where('evenement_origine_id', $e->id)->where('statut', 'valide')->pluck('montant_devise')))]);
 
         return view('depenses.show', [
-            'op' => $operation, 'phases' => $this->service->phases($operation), 'evenements' => $evenements, 'nets' => $nets,
+            'op' => $operation, 'phases' => $this->service->phases($operation), 'evenements' => $evenements, 'nets' => $nets, 'netsDevise' => $netsDevise,
             'activite' => $operation->activite?->courant(),
             'disponible' => app(ControleCredits::class)->disponible($operation->ligne_budgetaire_id, $operation->source_id),
-            'comptes' => $this->comptes(),
+            'comptes' => $this->comptes(), 'devises' => M\Devise::choix(),
             'factures' => $operation->marche_id ? M\Facture::where('marche_id', $operation->marche_id)->where('statut', '!=', 'annulee')->orderBy('numero')
                 ->get()->mapWithKeys(fn ($f) => [$f->id => 'N° '.$f->numero.' — '.Argent::format($f->montant)]) : collect(),
             'jeton' => (string) Str::uuid(),

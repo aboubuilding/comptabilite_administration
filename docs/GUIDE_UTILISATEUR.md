@@ -175,6 +175,19 @@ Ordonnancement → Engagement → Décaissement) ; elle garde ce circuit même s
   à la saisie ou ensuite, sur la fiche (une pièce exigée ne se retire pas si c'est la dernière).
 - Les **mobilisations** (fonds reçus) informent les rapports ; elles ne bloquent aucun décaissement.
 
+### Saisir en devise
+Chaque saisie a une **devise** (FCFA par défaut). Pour une autre devise (EUR, USD…), indiquez le montant dans cette
+devise et le **taux de change** (FCFA pour 1 unité) : il est prérempli par la parité de la devise si elle en a une
+(l'euro : 655,957), et reste modifiable. L'écran affiche la contre-valeur à titre indicatif ; le serveur la recalcule
+(montant × taux, arrondi au centime) et c'est elle, en **FCFA**, qui compte partout : crédits, plafonds, phases,
+états, tableaux de bord.
+- Les phases d'une même dépense peuvent être dans des devises ou à des taux différents ; elles se comparent en FCFA.
+- Une **rectification** ou une **annulation** garde la devise et le taux de la saisie corrigée : le nouveau montant
+  s'exprime dans cette devise.
+- La fiche et le parcours montrent « 1 000 EUR × 655,957 » sous le montant en FCFA.
+- **Administration → Devises** (administrateur) : ajouter une devise, régler sa parité, la désactiver. XOF reste la
+  référence (code, parité 1 et actif non modifiables) ; une devise désactivée n'est plus proposée à la saisie.
+
 ### Circuits de la dépense (menu Exécution → Circuits de la dépense)
 Un circuit fixe les phases successives d'une dépense, jusqu'au décaissement. Chaque organisation en reçoit trois :
 « Circuit par défaut » (dépenses du PTBA : Ordonnancement → Engagement → Décaissement, actif), « Circuit des

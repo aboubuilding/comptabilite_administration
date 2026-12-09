@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AffectationRole;
+use App\Models\Devise;
 use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\SourceFinancement;
@@ -74,6 +75,9 @@ class OrganisationService
         }
         SourceFinancement::firstOrCreate(['code' => 'ETAT'], ['libelle' => 'Budget de l\'État', 'type' => 'etat']);
         CircuitsParDefaut::creer($org->id);
+        foreach (Devise::PAR_DEFAUT as [$code, $libelle, $parite]) {
+            Devise::firstOrCreate(['code' => $code], ['libelle' => $libelle, 'parite' => $parite, 'reference' => $code === Devise::REFERENCE]);
+        }
         if ($org->admin_principal_id) {
             $admin = User::find($org->admin_principal_id);
             $admin->update(['actif' => true]);
