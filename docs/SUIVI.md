@@ -28,7 +28,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 3 | PTBA, sources de financement, programmation mensuelle | validé le 2026-12-08 (« ok ») ; branche `lot-3-financements` |
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | validé le 2026-12-08 (« OUI j valide ») ; branche `lot-4-import-export` |
 | 5 | Circuits paramétrables et versionnés | validé le 2026-12-08 (« ok ») ; branche `lot-5-circuits` |
-| 6 | Événements d'exécution, pièces, annulations | 6a validé le 2026-12-08 (« je valide le lot ») ; branche `lot-6-evenements` ; 6b (devises) fait, en attente de validation ; branche `lot-6b-devises` |
+| 6 | Événements d'exécution, pièces, annulations | 6a validé le 2026-12-08 (« je valide le lot ») ; branche `lot-6-evenements` ; 6b (devises) validé le 2026-12-09 (« ok valide ») ; branche `lot-6b-devises` |
 | 7 | Suivi par activité et source, consolidation, détail au clic | à faire |
 | 8 | Suivi physique | à faire |
 | 9 | Fournisseurs et bénéficiaires | à faire |
@@ -254,7 +254,9 @@ complète, mise à jour de ce fichier.
 - Incident sans suite : un run Playwright s'est étendu sur plusieurs heures (poste en veille, `ERR_NETWORK_IO_SUSPENDED`) et
   le scénario 04 a expiré ; relancé seul puis en suite complète, il passe.
 
-**Prochaine action :** validation du lot 6b par l'utilisateur.
+- **Validé par l'utilisateur le 2026-12-09 (« ok valide »).**
+
+**Prochaine action :** plan du lot 7 (suivi par activité et source, consolidation, détail au clic) à soumettre à l'utilisateur.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
