@@ -6,6 +6,7 @@ use App\Exports\EtatExporter;
 use App\Models as M;
 use App\Services\Reporting\EtatsService;
 use App\Services\Reporting\SituationService;
+use App\Services\Reporting\SuiviService;
 use App\Support\Argent;
 use App\Support\Audit\Journal;
 use App\Support\Droits;
@@ -40,6 +41,34 @@ class ReportingController extends Controller
         ] + self::listesFiltres());
     }
 
+    /** Suivi par activité, avec les montants de chaque source de financement. */
+    public function croise(Request $request, SuiviService $suivi)
+    {
+        $filtres = $this->situation->filtres($request, self::exerciceActif()?->id);
+
+        return view('reporting.croise', ['filtres' => $filtres, 'croise' => $suivi->croise($this->situation->lignes($filtres))] + self::listesFiltres());
+    }
+
+    /** Consolidation PTBA → composante → activité. */
+    public function consolidation(Request $request, SuiviService $suivi)
+    {
+        $filtres = $this->situation->filtres($request, self::exerciceActif()?->id);
+        $lignes = $this->situation->lignes($filtres);
+
+        return view('reporting.consolidation', [
+            'filtres' => $filtres, 'arbre' => SuiviService::aplatir($suivi->arbre($lignes)), 'totaux' => $this->situation->totaux($lignes),
+        ] + self::listesFiltres());
+    }
+
+    /** Détail d'un montant : les saisies (ou les crédits) qui le composent, sous les mêmes filtres que la situation. */
+    public function detail(Request $request, SuiviService $suivi)
+    {
+        $filtres = $this->situation->filtres($request, self::exerciceActif()?->id);
+        abort_unless($filtres['mesure'], 404);
+
+        return view('reporting.detail', ['filtres' => $filtres, 'detail' => $suivi->detail($filtres['mesure'], $filtres), 'contexte' => app(EtatsService::class)->contexte($filtres)]);
+    }
+
     public function financements(Request $request)
     {
         Droits::exiger($request->user(), 'financements.consulter');
@@ -69,7 +98,7 @@ class ReportingController extends Controller
     public function etats(Request $request)
     {
         return view('etats.index', [
-            'catalogue' => collect(EtatsService::CATALOGUE)->filter(fn ($e) => $request->user()->peut($e[1])),
+            'catalogue' => collect(EtatsService::CATALOGUE)->filter(fn ($e) => empty($e[3]) && $request->user()->peut($e[1])),
         ] + self::listesFiltres());
     }
 

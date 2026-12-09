@@ -184,6 +184,9 @@ Route::middleware('auth')->group(function () {
         /* Reporting, échanges, audit */
         Route::middleware('can:reporting.consulter')->group(function () {
             Route::get('situation', [C\ReportingController::class, 'situation'])->name('situation');
+            Route::get('situation/activites-sources', [C\ReportingController::class, 'croise'])->name('situation.croise');
+            Route::get('situation/consolidation', [C\ReportingController::class, 'consolidation'])->name('situation.consolidation');
+            Route::get('situation/detail', [C\ReportingController::class, 'detail'])->name('situation.detail');
             Route::get('etats', [C\ReportingController::class, 'etats'])->name('etats.index');
             Route::get('etats/{etat}', [C\ReportingController::class, 'etat'])->name('etats.show');
         });

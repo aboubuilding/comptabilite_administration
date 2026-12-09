@@ -59,21 +59,28 @@ class TableauDeBordController extends Controller
             ->whereIn('operation_id', M\Operation::where($portee('depenses.valider'))->select('id'))->oldest('id')->get() : collect();
         $recentes = $u->peut('engagements.consulter') ? M\Operation::where($portee('engagements.consulter'))->latest('updated_at')->limit(6)->get() : collect();
 
+        // Segments cliquables : chacun ouvre la situation filtrée sur ce segment.
+        $vers = fn (array $extra) => route('situation', SituationService::url($filtres, $extra));
+        $parFiltre = fn ($groupes, string $par) => $groupes->map(fn ($g) => $g['filtre'] ? $vers($g['filtre'] + ['par' => $par]) : null)->all();
+        $annee = $filtres['exercice_id'] ? M\Exercice::find($filtres['exercice_id'])?->annee : null;
+        $liensMois = $annee ? array_map(fn ($m) => $vers(['date_du' => sprintf('%04d-%02d-01', $annee, $m), 'date_au' => date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $annee, $m))), 'par' => 'ligne']), range(1, 12)) : [];
+        $classement = $directions->sortByDesc(fn ($d) => (float) ($d['totaux']['taux_engagement'] ?? 0))->values();
+
         return view('tableau-de-bord', $donnees + [
             'filtres' => $filtres, 'totaux' => $totaux, 'totauxPtba' => $totauxPtba, 'totauxHors' => $totauxHors, 'ptbas' => $ptbas,
             'tauxPhysique' => $suivi->tauxGlobal($activites), 'retards' => $activites->where('en_retard', true)->values(),
             'aValider' => $aValider, 'recentes' => $recentes,
             'graphiques' => [
                 'Évolution mensuelle' => ['type' => 'line', 'labels' => ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'], 'unite' => ' FCFA',
-                    'series' => [['nom' => 'Engagements', 'valeurs' => array_values($mensuel['engage'])], ['nom' => 'Ordonnancements', 'valeurs' => array_values($mensuel['mandate'])], ['nom' => 'Décaissements', 'valeurs' => array_values($mensuel['paye'])]]],
-                'Prévisionnel et réalisé par direction' => ['type' => 'bar', 'labels' => $directions->pluck('libelle')->map(fn ($l) => Str::limit($l, 28))->all(), 'unite' => ' FCFA',
+                    'liens' => $liensMois, 'series' => [['nom' => 'Engagements', 'valeurs' => array_values($mensuel['engage'])], ['nom' => 'Ordonnancements', 'valeurs' => array_values($mensuel['mandate'])], ['nom' => 'Décaissements', 'valeurs' => array_values($mensuel['paye'])]]],
+                'Prévisionnel et réalisé par direction' => ['type' => 'bar', 'labels' => $directions->pluck('libelle')->map(fn ($l) => Str::limit($l, 28))->all(), 'unite' => ' FCFA', 'liens' => $parFiltre($directions, 'activite'),
                     'series' => [['nom' => 'Crédits', 'valeurs' => $directions->pluck('totaux.credit')->all()], ['nom' => 'Engagé', 'valeurs' => $directions->pluck('totaux.engage')->all()], ['nom' => 'Décaissé', 'valeurs' => $directions->pluck('totaux.paye')->all()]]],
-                'Répartition par source' => ['type' => 'doughnut', 'labels' => $sources->pluck('libelle')->all(), 'unite' => ' FCFA', 'series' => [['nom' => '', 'valeurs' => $sources->pluck('totaux.credit')->all()]]],
+                'Répartition par source' => ['type' => 'doughnut', 'labels' => $sources->pluck('libelle')->all(), 'unite' => ' FCFA', 'liens' => $parFiltre($sources, 'activite'), 'series' => [['nom' => '', 'valeurs' => $sources->pluck('totaux.credit')->all()]]],
                 'État et partenaires' => ['type' => 'doughnut', 'labels' => array_keys($etatPartenaires), 'unite' => ' FCFA', 'series' => [['nom' => '', 'valeurs' => array_values($etatPartenaires)]]],
-                'Classement des directions (taux d\'engagement)' => ['type' => 'bar', 'horizontal' => true, 'unite' => ' %',
-                    'labels' => $directions->sortByDesc(fn ($d) => (float) ($d['totaux']['taux_engagement'] ?? 0))->pluck('libelle')->map(fn ($l) => Str::limit($l, 28))->values()->all(),
-                    'series' => [['nom' => 'Taux d\'engagement', 'valeurs' => $directions->sortByDesc(fn ($d) => (float) ($d['totaux']['taux_engagement'] ?? 0))->map(fn ($d) => $d['totaux']['taux_engagement'] ?? '0')->values()->all()]]],
-                'PTBA et hors PTBA' => ['type' => 'bar', 'labels' => ['Crédits', 'Engagé', 'Décaissé'], 'unite' => ' FCFA',
+                'Classement des directions (taux d\'engagement)' => ['type' => 'bar', 'horizontal' => true, 'unite' => ' %', 'liens' => $parFiltre($classement, 'activite'),
+                    'labels' => $classement->pluck('libelle')->map(fn ($l) => Str::limit($l, 28))->all(),
+                    'series' => [['nom' => 'Taux d\'engagement', 'valeurs' => $classement->map(fn ($d) => $d['totaux']['taux_engagement'] ?? '0')->all()]]],
+                'PTBA et hors PTBA' => ['type' => 'bar', 'liensSeries' => [$vers(['rattachement' => 'ptba', 'par' => 'ptba']), $vers(['rattachement' => 'hors_ptba', 'par' => 'ligne'])], 'labels' => ['Crédits', 'Engagé', 'Décaissé'], 'unite' => ' FCFA',
                     'series' => [['nom' => 'PTBA', 'valeurs' => [$totauxPtba['credit'], $totauxPtba['engage'], $totauxPtba['paye']]], ['nom' => 'Hors PTBA', 'valeurs' => [$totauxHors['credit'], $totauxHors['engage'], $totauxHors['paye']]]]],
             ],
         ] + ReportingController::listesFiltres());

@@ -11,8 +11,8 @@ class IndicateursService
     public function totaux(Collection $lignes): array
     {
         $t = [];
-        foreach (['credit', 'engage', 'mandate', 'paye'] as $c) {
-            $t[$c] = Argent::somme($lignes->pluck($c));
+        foreach (['credit', 'engage', 'mandate', 'paye', 'attente'] as $c) {
+            $t[$c] = Argent::somme($lignes->pluck($c)->map(fn ($v) => $v ?? '0'));
         }
         // Seul le décaissement consomme les crédits (décision du lot 6).
         $t['disponible'] = Argent::moins($t['credit'], $t['paye']);

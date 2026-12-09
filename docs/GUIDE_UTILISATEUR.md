@@ -229,8 +229,23 @@ taux global = moyenne pondérée par le coût des activités. Les activités san
 - **Tableau de bord** : cliquez sur un indicateur pour ouvrir son détail.
 - **Situation financière** : filtres et regroupement (direction, PTBA, composante, activité, source, bailleur,
   exercice, ligne). Chaque total est la somme de son détail.
+- **Détail au clic** : sur la situation, le suivi par activité et source et la consolidation, cliquez sur un montant
+  (crédits, engagé, ordonnancé, décaissé, disponible, en attente) : une page liste les saisies qui le composent
+  (dépense, phase, nature, date, ligne, source, bénéficiaire, montant saisi et en FCFA, statut), avec un lien vers la
+  fiche de la dépense. Le total en bas de page est le montant sur lequel vous avez cliqué ; la liste est paginée, se
+  filtre comme la situation et s'exporte en Excel et en PDF (sauf le disponible, qui est une différence).
+- **Activités et sources** (onglet de la situation) : une ligne par activité, et pour chaque source ses crédits,
+  engagé, décaissé et disponible, puis le total de l'activité. Lignes et colonnes ont la même somme.
+- **Consolidation** (autre onglet) : PTBA → composante → activité, que l'on replie ou déplie. Chaque niveau est la
+  somme de ses sous-niveaux ; les taux sont calculés sur les montants cumulés, jamais en moyenne de taux. Une ligne
+  « Rattaché directement » apparaît quand des crédits sont posés sur un niveau qui a aussi des sous-niveaux ; les
+  dépenses hors PTBA forment leur propre branche.
+- **En attente** : décaissements saisis mais pas encore validés. Leur montant est réservé, il ne compte dans aucun
+  cumul et s'affiche à part.
+- **Graphiques** du tableau de bord : cliquez sur un segment (mois, direction, source, PTBA ou hors PTBA) pour ouvrir
+  la situation filtrée sur ce segment. Les mois n'ouvrent la situation que si un exercice est choisi.
 - **États et exports** : à l'écran, en Excel et en PDF, avec les mêmes totaux, dont « Budget initial et budget
-  actualisé ».
+  actualisé », « Suivi par activité et par source » et « Consolidation PTBA, composante, activité ».
 
 | Indicateur | Définition |
 |---|---|

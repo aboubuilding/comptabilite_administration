@@ -38,6 +38,10 @@ function urlsDe(int $organisation): array
         foreach (['direction', 'ptba', 'composante', 'activite', 'source', 'bailleur', 'exercice', 'ligne'] as $par) {
             $urls[] = "/situation?par=$par&exercice_id=tous";
         }
+        array_push($urls, '/situation/activites-sources?exercice_id=tous', '/situation/consolidation?exercice_id=tous');
+        foreach (['credit', 'engage', 'mandate', 'paye', 'disponible', 'attente'] as $mesure) {
+            $urls[] = "/situation/detail?mesure=$mesure&exercice_id=tous";
+        }
 
         return $urls;
     });
@@ -236,13 +240,13 @@ it('produit chaque état en Excel et en PDF avec les totaux de l\'écran', funct
     $user = compte('comptable@demo.test');
     $ptba = Tenant::pour($this->orgA, fn () => M\Ptba::where('code', 'PTBA-DPSE-2026')->value('id'));
     foreach (array_keys(EtatsService::CATALOGUE) as $cle) {
-        $url = "/etats/$cle?exercice_id=tous&ptba_id=".(EtatsService::CATALOGUE[$cle][2] ? $ptba : '');
+        $url = "/etats/$cle?exercice_id=tous&ptba_id=".(EtatsService::CATALOGUE[$cle][2] ? $ptba : '').($cle === 'detail-situation' ? '&mesure=paye' : '');
         visiter($this, $user, $url)->assertOk();
         $pdf = visiter($this, $user, $url.'&format=pdf')->assertOk();
         expect(substr($pdf->getContent(), 0, 4))->toBe('%PDF');
         $xlsx = visiter($this, $user, $url.'&format=xlsx')->assertOk();
         // Le dernier rang du classeur reprend les totaux calculés pour l'écran.
-        $etat = Tenant::pour($this->orgA, fn () => app(EtatsService::class)->construire($cle, array_fill_keys(['exercice_id', 'direction_id', 'source_id', 'bailleur_id', 'element_id', 'rattachement', 'pip', 'date_du', 'date_au'], null) + ['ptba_id' => EtatsService::CATALOGUE[$cle][2] ? $ptba : null]));
+        $etat = Tenant::pour($this->orgA, fn () => app(EtatsService::class)->construire($cle, array_fill_keys(['exercice_id', 'direction_id', 'source_id', 'bailleur_id', 'element_id', 'rattachement', 'pip', 'date_du', 'date_au'], null) + ['ptba_id' => EtatsService::CATALOGUE[$cle][2] ? $ptba : null, 'mesure' => $cle === 'detail-situation' ? 'paye' : null]));
         if ($etat->totaux) {
             $reader = new Reader;
             $reader->open($xlsx->baseResponse->getFile()->getPathname());

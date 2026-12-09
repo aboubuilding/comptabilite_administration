@@ -78,6 +78,17 @@ document.querySelectorAll('canvas[data-graphique]').forEach((canvas) => {
         },
         options: {
             maintainAspectRatio: false,
+            // Graphique cliquable : un segment ouvre la situation filtrée sur ce segment.
+            onClick: (evenement, elements) => {
+                if (!elements.length) return;
+                const { datasetIndex, index } = elements[0];
+                const lien = (g.liensSeries && g.liensSeries[datasetIndex]) || (g.liens && g.liens[index]);
+                if (lien) window.location.href = lien;
+            },
+            onHover: (evenement, elements) => {
+                const lien = elements.length && ((g.liensSeries && g.liensSeries[elements[0].datasetIndex]) || (g.liens && g.liens[elements[0].index]));
+                evenement.native.target.style.cursor = lien ? 'pointer' : 'default';
+            },
             indexAxis: g.horizontal ? 'y' : 'x',
             plugins: {
                 legend: { position: 'bottom' },
@@ -85,6 +96,23 @@ document.querySelectorAll('canvas[data-graphique]').forEach((canvas) => {
             },
             scales: circulaire ? {} : { [g.horizontal ? 'x' : 'y']: { beginAtZero: true, ticks: { callback: (v) => nombre.format(v) } } },
         },
+    });
+});
+
+// Consolidation : replier ou déplier les sous-niveaux d'une ligne de l'arbre.
+document.querySelectorAll('[data-bascule]').forEach((bouton) => {
+    bouton.addEventListener('click', () => {
+        const ouvert = bouton.getAttribute('aria-expanded') === 'true';
+        bouton.setAttribute('aria-expanded', ouvert ? 'false' : 'true');
+        bouton.querySelector('i').className = ouvert ? 'bi bi-chevron-right' : 'bi bi-chevron-down';
+        const masquer = (cle, cacher) => document.querySelectorAll(`[data-parent="${cle}"]`).forEach((ligne) => {
+            ligne.hidden = cacher;
+            const sous = ligne.querySelector('[data-bascule]');
+            // Les descendants d'un niveau replié restent masqués ; en dépliant, on respecte l'état propre de chaque niveau.
+            if (cacher) masquer(ligne.dataset.noeud, true);
+            else if (!sous || sous.getAttribute('aria-expanded') === 'true') masquer(ligne.dataset.noeud, false);
+        });
+        masquer(bouton.dataset.bascule, ouvert);
     });
 });
 

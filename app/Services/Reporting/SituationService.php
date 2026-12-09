@@ -23,11 +23,12 @@ class SituationService
     public function filtres(Request $request, ?int $exerciceParDefaut): array
     {
         $f = [];
-        foreach (['direction_id', 'ptba_id', 'source_id', 'bailleur_id', 'element_id'] as $c) {
+        foreach (['direction_id', 'ptba_id', 'source_id', 'bailleur_id', 'element_id', 'ligne_id'] as $c) {
             $f[$c] = (int) $request->query($c) ?: null;
         }
         $e = $request->query('exercice_id');
         $f['exercice_id'] = $e === 'tous' ? null : ((int) $e ?: $exerciceParDefaut);
+        $f['mesure'] = in_array($request->query('mesure'), ['credit', 'engage', 'mandate', 'paye', 'disponible', 'attente'], true) ? $request->query('mesure') : null;
         $f['rattachement'] = in_array($request->query('rattachement'), ['ptba', 'hors_ptba'], true) ? $request->query('rattachement') : null;
         $f['pip'] = in_array($request->query('pip'), ['oui', 'non'], true) ? $request->query('pip') : null;
         foreach (['date_du', 'date_au'] as $c) {
@@ -82,12 +83,20 @@ class SituationService
                     'direction' => ['direction_id' => (int) $cle ?: null], 'ptba' => ['ptba_id' => (int) $cle ?: null],
                     'composante', 'activite' => ['element_id' => (int) $cle ?: null],
                     'source' => ['source_id' => (int) $cle ?: null], 'bailleur' => ['bailleur_id' => (int) $cle ?: null],
-                    'exercice' => ['exercice_id' => (int) $cle ?: null], default => [],
+                    'exercice' => ['exercice_id' => (int) $cle ?: null], 'ligne' => ['ligne_id' => (int) $cle ?: null], default => [],
                 };
                 $libelle = $libelles['noms'][(int) $cle] ?? ($dimension === 'bailleur' ? 'État et ressources sans bailleur' : ($dimension === 'ptba' ? 'Hors PTBA' : 'Non rattaché'));
 
-                return ['libelle' => $libelle, 'filtre' => array_filter($filtre), 'totaux' => $this->indicateurs->totaux($g)];
+                return ['libelle' => $libelle, 'filtre' => array_filter($filtre), 'totaux' => $this->indicateurs->totaux($g), 'lignes' => $g];
             })->sortBy('libelle')->values();
+    }
+
+    /** Noeuds de la version en vigueur des PTBA des lignes, par élément (pour remonter de l'activité au PTBA). */
+    public function noeuds(Collection $lignes): Collection
+    {
+        $versions = M\Ptba::whereIn('id', $lignes->pluck('ptba_id')->filter()->unique())->pluck('version_en_vigueur_id')->filter();
+
+        return M\ElementVersion::with('element')->whereIn('ptba_version_id', $versions)->get()->keyBy('ptba_element_id');
     }
 
     private function libelles(Collection $lignes, string $dimension): array

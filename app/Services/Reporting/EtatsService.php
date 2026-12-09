@@ -4,12 +4,14 @@ namespace App\Services\Reporting;
 
 use App\Models as M;
 use App\Repositories\Interfaces\CreditRepositoryInterface;
+use App\Repositories\Interfaces\SituationRepositoryInterface;
 use App\Services\Ptba\ArbreBudgetaire;
 use App\Services\Ptba\PlafondsParSource;
 use App\Services\Ptba\SuiviPhysiqueService;
 use App\Support\Argent;
 use App\Support\Mois;
 use App\Support\RegleMetier;
+use Illuminate\Support\Carbon;
 
 class EtatsService
 {
@@ -29,9 +31,13 @@ class EtatsService
         'non-soldes' => ['Dépenses non soldées', 'engagements.consulter', false],
         'suivi-physique' => ['Rapport de suivi physique', 'ptba.consulter', true],
         'suivi-financier' => ['Rapport de suivi financier', 'reporting.consulter', false],
+        'suivi-activite-source' => ['Suivi par activité et par source', 'reporting.consulter', false],
+        'consolidation' => ['Consolidation PTBA, composante, activité', 'reporting.consulter', false],
+        // Détail d'un montant de la situation (quatrième valeur : hors de la liste des états).
+        'detail-situation' => ['Détail d\'un montant', 'reporting.consulter', false, true],
     ];
 
-    public function __construct(private readonly SituationService $situation, private readonly SuiviPhysiqueService $suivi) {}
+    public function __construct(private readonly SituationService $situation, private readonly SuiviPhysiqueService $suivi, private readonly SuiviService $suiviFinancier) {}
 
     public function construire(string $cle, array $filtres): Etat
     {
@@ -53,10 +59,13 @@ class EtatsService
             'non-soldes' => $this->nonSoldes($titre, $sousTitre, $filtres),
             'suivi-physique' => $this->suiviPhysique($titre, $filtres),
             'suivi-financier' => $this->groupes($titre, $sousTitre, $filtres, 'ligne'),
+            'suivi-activite-source' => $this->activiteSource($titre, $sousTitre, $filtres),
+            'consolidation' => $this->consolidation($titre, $sousTitre, $filtres),
+            'detail-situation' => $this->detail($titre, $sousTitre, $filtres),
         };
     }
 
-    private function contexte(array $f): string
+    public function contexte(array $f): string
     {
         $p = [];
         $p[] = $f['exercice_id'] ?? null ? 'Exercice '.M\Exercice::find($f['exercice_id'])?->annee : 'Tous les exercices';
@@ -64,6 +73,12 @@ class EtatsService
             if (! empty($f[$c])) {
                 $p[] = $classe::find($f[$c])?->$champ;
             }
+        }
+        if (! empty($f['ligne_id'])) {
+            $p[] = 'Ligne '.M\LigneBudgetaire::find($f['ligne_id'])?->code;
+        }
+        if (! empty($f['element_id'])) {
+            $p[] = M\ElementVersion::where('ptba_element_id', $f['element_id'])->latest('id')->first()?->libelle;
         }
         if (! empty($f['rattachement'])) {
             $p[] = $f['rattachement'] === 'ptba' ? 'Rattachées à un PTBA' : 'Hors PTBA';
@@ -89,6 +104,64 @@ class EtatsService
             ['Décaissé', 'montant'], ['Disponible', 'montant'], ['Taux d\'engagement', 'taux'], ['Taux de décaissement', 'taux'],
         ], $this->situation->parDimension($lignes, $dimension)->map(fn ($g) => array_merge([$g['libelle']], $colonnes($g['totaux'])))->all(),
             array_merge(['TOTAL'], $colonnes($t)));
+    }
+
+    /** Une ligne par activité : crédits, engagé, décaissé et disponible de chaque source, puis totaux de l'activité. */
+    private function activiteSource(string $titre, string $sousTitre, array $f): Etat
+    {
+        $c = $this->suiviFinancier->croise($this->situation->lignes($f));
+        $colonnes = fn (array $x) => [$x['credit'], $x['engage'], $x['paye'], $x['disponible']];
+        $entetes = [['Activité', 'texte']];
+        foreach ($c['sources'] as $s) {
+            foreach (['Crédits', 'Engagé', 'Décaissé', 'Disponible'] as $m) {
+                $entetes[] = [$s->code.' · '.$m, 'montant'];
+            }
+        }
+        $total = fn (array $x) => [$x['credit'], $x['engage'], $x['mandate'], $x['paye'], $x['disponible'], $x['taux_engagement'], $x['taux_decaissement']];
+        $entetes = array_merge($entetes, [['Crédits', 'montant'], ['Engagé', 'montant'], ['Ordonnancé', 'montant'], ['Décaissé', 'montant'], ['Disponible', 'montant'], ['Taux d\'engagement', 'taux'], ['Taux de décaissement', 'taux']]);
+        $ligne = fn (string $libelle, array $parSource, array $t) => array_merge([$libelle], ...array_merge(array_map(fn ($s) => $colonnes($parSource[$s->id]), $c['sources']->all()), [$total($t)]));
+
+        return new Etat($titre, $sousTitre, $entetes, array_map(fn ($r) => $ligne($r['libelle'], $r['par_source'], $r['totaux']), $c['lignes']), $ligne('TOTAL', $c['par_source'], $c['totaux']));
+    }
+
+    /** Arbre consolidé : chaque niveau est la somme de ses sous-niveaux, les taux sont calculés sur les cumuls. */
+    private function consolidation(string $titre, string $sousTitre, array $f): Etat
+    {
+        $lignes = $this->situation->lignes($f);
+        $total = fn (array $x) => [$x['credit'], $x['engage'], $x['mandate'], $x['paye'], $x['disponible'], $x['taux_engagement'], $x['taux_decaissement']];
+        $niveaux = ['ptba' => 'PTBA', 'hors' => 'Hors PTBA', 'composante' => 'Composante', 'activite' => 'Activité', 'propre' => ''];
+        $rows = array_map(fn ($n) => array_merge([str_repeat('   ', $n['niveau']).$n['libelle'], $niveaux[$n['type']] ?? $n['type']], $total($n['totaux'])), SuiviService::aplatir($this->suiviFinancier->arbre($lignes)));
+
+        return new Etat($titre, $sousTitre, [
+            ['Intitulé', 'texte'], ['Niveau', 'texte'], ['Crédits', 'montant'], ['Engagé', 'montant'], ['Ordonnancé', 'montant'], ['Décaissé', 'montant'], ['Disponible', 'montant'],
+            ['Taux d\'engagement', 'taux'], ['Taux de décaissement', 'taux'],
+        ], $rows, array_merge(['TOTAL', ''], $total($this->situation->totaux($lignes))));
+    }
+
+    /** Saisies (ou crédits) qui composent un montant de la situation ; le total est celui de l'écran. */
+    private function detail(string $titre, string $sousTitre, array $f): Etat
+    {
+        $mesure = $f['mesure'] ?? null;
+        RegleMetier::si(! in_array($mesure, ['credit', 'engage', 'mandate', 'paye', 'attente'], true), 'Choisissez un montant à détailler.');
+        $titre = SuiviService::MESURES[$mesure].' : détail';
+        if ($mesure === 'credit') {
+            $d = app(SituationRepositoryInterface::class)->detailCredits($f, 100000);
+            $codes = M\SourceFinancement::pluck('code', 'id');
+
+            return new Etat($titre, $sousTitre, [['Ligne', 'texte'], ['Intitulé', 'texte'], ['Source', 'texte'], ['Crédit', 'montant']],
+                $d['page']->map(fn ($c) => [$c->ligne_code, $c->ligne_libelle, $codes[$c->source_id] ?? '', Argent::str((string) $c->montant)])->all(), ['TOTAL', '', '', $d['total']]);
+        }
+        $d = app(SituationRepositoryInterface::class)->detailEvenements($mesure, $f, 100000);
+        $codes = M\SourceFinancement::pluck('code', 'id');
+
+        return new Etat($titre, $sousTitre, [
+            ['Dépense', 'texte'], ['Phase', 'texte'], ['Nature', 'texte'], ['Date', 'texte'], ['Ligne', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte'], ['Objet', 'texte'],
+            ['Montant saisi', 'texte'], ['Montant FCFA', 'montant'], ['Statut', 'texte'],
+        ], $d['page']->map(fn ($e) => [$e->reference, $e->phase_libelle, M\Evenement::NATURES[$e->nature], Carbon::parse($e->date_evenement)->format('d/m/Y'),
+            $e->ligne_code, $codes[$e->source_id] ?? '', $e->beneficiaire, $e->objet,
+            $e->devise_code && $e->devise_code !== M\Devise::REFERENCE ? Argent::formatDevise(Argent::str((string) $e->montant_devise), $e->devise_code) : '',
+            Argent::str((string) $e->montant), M\Evenement::STATUTS[$e->statut]])->all(),
+            ['TOTAL', '', '', '', '', '', '', '', '', $d['total'], '']);
     }
 
     private function financements(string $titre, string $sousTitre, array $f): Etat

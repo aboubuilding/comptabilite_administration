@@ -29,7 +29,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | validé le 2026-12-08 (« OUI j valide ») ; branche `lot-4-import-export` |
 | 5 | Circuits paramétrables et versionnés | validé le 2026-12-08 (« ok ») ; branche `lot-5-circuits` |
 | 6 | Événements d'exécution, pièces, annulations | 6a validé le 2026-12-08 (« je valide le lot ») ; branche `lot-6-evenements` ; 6b (devises) validé le 2026-12-09 (« ok valide ») ; branche `lot-6b-devises` |
-| 7 | Suivi par activité et source, consolidation, détail au clic | à faire |
+| 7 | Suivi par activité et source, consolidation, détail au clic | livré le 2026-12-09, en attente de validation ; branche `lot-7-suivi` |
 | 8 | Suivi physique | à faire |
 | 9 | Fournisseurs et bénéficiaires | à faire |
 | 10 | Dépenses hors PIP et circuit de validation | à faire |
@@ -256,7 +256,33 @@ complète, mise à jour de ce fichier.
 
 - **Validé par l'utilisateur le 2026-12-09 (« ok valide »).**
 
-**Prochaine action :** plan du lot 7 (suivi par activité et source, consolidation, détail au clic) à soumettre à l'utilisateur.
+### Lot 7 : décisions de l'utilisateur (2026-12-09, « je valide vos propositions »)
+- Plan accepté. A : le détail au clic s'ouvre dans une page dédiée et paginée (adresse conservable, filtrable, exportable).
+  B : les segments des graphiques du tableau de bord sont cliquables et ouvrent la situation filtrée.
+
+### Lot 7 (2026-12-09) : suivi par activité et source, consolidation, détail au clic
+- Aucune migration : tout se calcule à partir des saisies existantes (`SituationRepository`, base unique).
+- `SituationRepository` : `detailEvenements` et `detailCredits` (paginés, même requête et mêmes filtres que la situation,
+  donc total identique) ; nouveaux filtres `ligne_id` et `mesure` ; mesure « attente » (décaissements en attente de
+  validation, réservés, hors cumul).
+- `SuiviService` : `croise` (activité × source), `arbre` (PTBA → composante → activité ; ligne « Rattaché directement »
+  pour que la somme des enfants égale toujours le parent ; branche « Hors PTBA »), `detail`. Taux recalculés sur les cumuls.
+- Écrans : onglets « Situation », « Activités et sources », « Consolidation » (arbre repliable) ; chaque montant est un
+  lien vers `/situation/detail` ; colonne « En attente » ; libellés « Reste à ordonnancer » et « Reste à décaisser »
+  (ils disaient « mandater » et « payer » avant le lot 6). Détail du disponible = crédits − décaissé validé (le réservé
+  en attente n'y est pas déduit, il l'est au contrôle de saisie ; une note l'indique).
+- États : « Suivi par activité et par source », « Consolidation PTBA, composante, activité » et « Détail d'un montant »
+  (technique, absent de la liste), en écran, Excel et PDF, exports tracés. Les anciens liens vers les états
+  « engagements », « mandats » et « paiements » sous la situation sont remplacés par le détail au clic.
+- Graphiques : `liens` (par segment) et `liensSeries` (par série) dans les données, clic géré dans `resources/js/app.js`.
+- Tests : `tests/Feature/SuiviTest.php` (12 : détail égal au montant pour 6 mesures × 6 filtres, saisies et rectifications,
+  attente, disponible, croisé, arbre et taux sur cumuls, hors PTBA, pages, refus, exports et journal, graphiques,
+  isolation entre organisations) ; `PagesEtIsolationTest` étendu ; E2E `e2e/10-suivi.spec.ts` (3 scénarios).
+- Vérifié : Pest complet (un seul échec, celui du catalogue d'états qui ignorait la mesure du nouvel état, corrigé et
+  relancé : 5/5 puis suite) ; Playwright 25/25 (24 puis le scénario du graphique relancé après correction du clic).
+- Non fait, volontairement : test de charge (audit, ligne 35) ; consolidation entre organisations (lot 11).
+
+**Prochaine action :** validation du lot 7 par l'utilisateur ; ensuite plan du lot 8 (suivi physique).
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
