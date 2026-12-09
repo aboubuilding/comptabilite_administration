@@ -28,6 +28,7 @@ class DepenseRequest extends EvenementRequest
             'objet' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:3000'],
             'fournisseur_id' => ['nullable', Regles::existe('fournisseurs')],
+            'beneficiaire_id' => ['nullable', Regles::existe('beneficiaires')],
             'beneficiaire' => ['nullable', 'string', 'max:255'],
             'marche_id' => ['nullable', Regles::existe('marches')],
             'direction_id' => ['nullable', Regles::existe('directions')],

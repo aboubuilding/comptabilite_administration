@@ -37,6 +37,10 @@
                 </select>
             </form>
         @endif
+        @if ($tenant)
+            @php $nonLues = $utilisateur->unreadNotifications()->count(); @endphp
+            <a href="{{ route('notifications.index') }}" class="btn btn-sm btn-outline-light position-relative" aria-label="Notifications{{ $nonLues ? ' ('.$nonLues.' non lues)' : '' }}" data-testid="cloche"><i aria-hidden="true" class="bi bi-bell"></i>@if ($nonLues)<span class="badge text-bg-warning ms-1" data-testid="non-lues">{{ $nonLues }}</span>@endif</a>
+        @endif
         <a href="{{ route('profil') }}" class="btn btn-sm btn-outline-light"><i aria-hidden="true" class="bi bi-person-circle"></i> {{ $utilisateur->name }}</a>
         <form method="POST" action="{{ route('deconnexion') }}">@csrf<button class="btn btn-sm btn-outline-light" aria-label="Se déconnecter" title="Se déconnecter"><i aria-hidden="true" class="bi bi-box-arrow-right"></i></button></form>
         <button type="button" class="btn btn-sm btn-outline-light menu-bascule" data-menu aria-label="Ouvrir le menu"><i aria-hidden="true" class="bi bi-list"></i></button>

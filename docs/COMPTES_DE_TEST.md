@@ -31,6 +31,11 @@ jusque-là). Après 5 échecs de connexion en une minute, le compte est temporai
 - Lignes et dépenses hors PTBA, un import Excel en erreur, un accès d'assistance révoqué.
 - Agence de l'Eau : `PTBA-DT-2026`.
 
+- Lots 8 à 12 : onglet « Écarts physique et financier » (suivi physique), bénéficiaires B001 et B002 avec la dépense
+  « Appui aux associations locales », file « Saisies à valider », cloche de notifications, tableau de bord de la
+  plateforme (`superadmin@`), états « Dépenses par rubrique PIP », « Paiements par fournisseur et bénéficiaire »,
+  « Dépenses en devises », « Saisies en attente de validation ».
+
 ## Quelques essais à faire
 1. `comptable@` : ouvrir `PTBA-DPSE-2026`, **Actions** de C1 → « Gérer le budget » : saisir 60 000 000 → refus.
 2. `comptable@` : **Actions** de A1.1 → « Ajouter un TDR » à 90 000 000 → refus (budget de la composante).
@@ -40,3 +45,7 @@ jusque-là). Après 5 échecs de connexion en une minute, le compte est temporai
 6. `directeur@` : consulter ; aucun bouton de saisie.
 7. `admin@` : « Parcours d'une dépense ».
 8. `comptable.eau@` : coller l'adresse d'un engagement du Ministère → « introuvable ».
+7. `directeur@` : situation financière → cliquer sur un montant (détail au clic), puis les onglets « Activités et sources » et « Consolidation ».
+8. `directeur@` : suivi physique → « Écarts physique et financier ».
+9. `admin@` : Marchés et tiers → Bénéficiaires → fiche de « Association des femmes de Kara DÉMO ».
+10. `superadmin@` : Plateforme → Tableau de bord.

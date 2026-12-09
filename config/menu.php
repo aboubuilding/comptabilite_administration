@@ -27,10 +27,12 @@ return [
         ['Livrables', 'livrables.index', [], 'marches.consulter', 'box-seam'],
         ['Factures', 'factures.index', [], 'marches.consulter', 'receipt'],
         ['Fournisseurs', 'referentiels.index', ['fournisseurs'], 'fournisseurs.consulter', 'truck'],
+        ['Bénéficiaires', 'referentiels.index', ['beneficiaires'], 'fournisseurs.consulter', 'people'],
     ],
     'Exécution' => [
         ['Dépenses', 'depenses.index', [], 'engagements.consulter', 'pen'],
         ['Nouvelle dépense', 'depenses.create', [], 'engagements.saisir', 'plus-circle'],
+        ['Saisies à valider', 'validations.index', [], 'depenses.valider', 'hourglass-split'],
         ['Comptes et caisses', 'referentiels.index', ['comptes-tresorerie'], 'decaissements.consulter', 'wallet2'],
         ['Circuits de la dépense', 'circuits.index', [], 'circuits.consulter', 'signpost-2'],
     ],

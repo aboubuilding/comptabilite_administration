@@ -34,6 +34,7 @@ final class Menu
         }
         if ($user->est_super_admin) {
             $menu['Plateforme'] = [
+                ['libelle' => 'Tableau de bord', 'url' => route('plateforme.tableau'), 'icone' => 'speedometer2', 'actif' => request()->routeIs('plateforme.tableau')],
                 ['libelle' => 'Organisations', 'url' => route('plateforme.organisations.index'), 'icone' => 'buildings', 'actif' => request()->routeIs('plateforme.organisations.*')],
                 ['libelle' => 'Journal plateforme', 'url' => route('plateforme.journal'), 'icone' => 'journal-text', 'actif' => request()->routeIs('plateforme.journal')],
             ];

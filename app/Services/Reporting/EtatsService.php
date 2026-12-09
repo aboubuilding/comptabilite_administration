@@ -6,11 +6,13 @@ use App\Models as M;
 use App\Repositories\Interfaces\CreditRepositoryInterface;
 use App\Repositories\Interfaces\SituationRepositoryInterface;
 use App\Services\Ptba\ArbreBudgetaire;
+use App\Services\Ptba\EcartsService;
 use App\Services\Ptba\PlafondsParSource;
 use App\Services\Ptba\SuiviPhysiqueService;
 use App\Support\Argent;
 use App\Support\Mois;
 use App\Support\RegleMetier;
+use Brick\Math\RoundingMode;
 use Illuminate\Support\Carbon;
 
 class EtatsService
@@ -31,10 +33,24 @@ class EtatsService
         'non-soldes' => ['Dépenses non soldées', 'engagements.consulter', false],
         'suivi-physique' => ['Rapport de suivi physique', 'ptba.consulter', true],
         'suivi-financier' => ['Rapport de suivi financier', 'reporting.consulter', false],
+        'pip-rubriques' => ['Dépenses par rubrique PIP', 'engagements.consulter', false],
+        'devises' => ['Dépenses en devises', 'engagements.consulter', false],
+        'en-attente' => ['Saisies en attente de validation', 'engagements.consulter', false],
+        'tiers' => ['Paiements par fournisseur et bénéficiaire', 'engagements.consulter', false],
+        'ecarts-physique-financier' => ['Écarts physique et financier', 'ptba.consulter', true],
         'suivi-activite-source' => ['Suivi par activité et par source', 'reporting.consulter', false],
         'consolidation' => ['Consolidation PTBA, composante, activité', 'reporting.consulter', false],
         // Détail d'un montant de la situation (quatrième valeur : hors de la liste des états).
         'detail-situation' => ['Détail d\'un montant', 'reporting.consulter', false, true],
+    ];
+
+    /** Thèmes de la page « États et exports » : thème => états, dans l'ordre d'affichage. */
+    public const THEMES = [
+        'Planification' => ['ptba-complet', 'ptba-direction', 'ptba-exercice', 'ptba-composante', 'budget-initial', 'programmation-financiere'],
+        'Financement' => ['financements'],
+        'Exécution des dépenses' => ['engagements', 'mandatements', 'decaissements', 'non-soldes', 'en-attente', 'tiers', 'devises'],
+        'Hors PTBA et PIP' => ['hors-ptba', 'pip-rubriques'],
+        'Suivi et consolidation' => ['suivi-financier', 'suivi-activite-source', 'consolidation', 'suivi-physique', 'ecarts-physique-financier'],
     ];
 
     public function __construct(private readonly SituationService $situation, private readonly SuiviPhysiqueService $suivi, private readonly SuiviService $suiviFinancier) {}
@@ -59,6 +75,11 @@ class EtatsService
             'non-soldes' => $this->nonSoldes($titre, $sousTitre, $filtres),
             'suivi-physique' => $this->suiviPhysique($titre, $filtres),
             'suivi-financier' => $this->groupes($titre, $sousTitre, $filtres, 'ligne'),
+            'pip-rubriques' => $this->pipRubriques($titre, $sousTitre, $filtres),
+            'devises' => $this->devises($titre, $sousTitre, $filtres),
+            'en-attente' => $this->enAttente($titre, $sousTitre, $filtres),
+            'tiers' => $this->tiers($titre, $sousTitre, $filtres),
+            'ecarts-physique-financier' => $this->ecarts($titre, $filtres),
             'suivi-activite-source' => $this->activiteSource($titre, $sousTitre, $filtres),
             'consolidation' => $this->consolidation($titre, $sousTitre, $filtres),
             'detail-situation' => $this->detail($titre, $sousTitre, $filtres),
@@ -339,6 +360,100 @@ class EtatsService
 
         return new Etat($titre, $sousTitre, [['Référence', 'texte'], ['Exercice', 'texte'], ['Rattachement', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte'], ['Première phase', 'montant'], ['Ordonnancé', 'montant'], ['Décaissé', 'montant'], ['Non soldé', 'montant']],
             $lignes, array_merge(['TOTAL', '', '', '', ''], $totaux));
+    }
+
+    /**
+     * Saisies validées faites en devise étrangère : montant saisi, contre-valeur en FCFA et taux moyen pondéré
+     * (somme des contre-valeurs / somme des montants en devise, calculé sur les cumuls).
+     */
+    private function devises(string $titre, string $sousTitre, array $f): Etat
+    {
+        $liste = M\Evenement::whereIn('operation_id', $this->requeteDepenses($f)->select('id'))->where('statut', 'valide')
+            ->when($f['date_du'] ?? null, fn ($q, $d) => $q->whereDate('date_evenement', '>=', $d))
+            ->when($f['date_au'] ?? null, fn ($q, $d) => $q->whereDate('date_evenement', '<=', $d))
+            ->whereHas('devise', fn ($q) => $q->where('code', '<>', M\Devise::REFERENCE))->with('devise')->get();
+        $rows = $liste->groupBy('devise_id')->map(function ($g) {
+            $devise = Argent::somme($g->pluck('montant_devise'));
+            $xof = Argent::somme($g->pluck('montant'));
+            $taux = Argent::cmp($devise, 0) === 0 ? null : Argent::d($xof)->dividedBy(Argent::d($devise), 6, RoundingMode::HalfUp)->toString();
+
+            return [$g->first()->devise->code.' — '.$g->first()->devise->libelle, $g->count(), $devise, $xof, $taux];
+        })->sortBy(0)->values();
+
+        return new Etat($titre, $sousTitre, [['Devise', 'texte'], ['Saisies', 'nombre'], ['Montant en devise', 'montant'], ['Contre-valeur (FCFA)', 'montant'], ['Taux moyen pondéré', 'nombre']],
+            $rows->all(), ['TOTAL (FCFA)', $rows->sum(1), '', Argent::somme($rows->pluck(3)), '']);
+    }
+
+    /** Saisies qui attendent leur validation : elles réservent leur montant sans le compter. */
+    private function enAttente(string $titre, string $sousTitre, array $f): Etat
+    {
+        $liste = M\Evenement::whereIn('operation_id', $this->requeteDepenses($f)->select('id'))->where('statut', 'en_attente')
+            ->with(['operation', 'phase', 'saisisseur', 'devise'])->oldest('id')->get();
+        $rows = $liste->map(fn ($e) => [$e->operation->reference, $e->phase?->libelle, M\Evenement::NATURES[$e->nature], $e->saisisseur?->name, $e->date_evenement->format('d/m/Y'),
+            (int) $e->created_at->diffInDays(now()), $e->devise && $e->devise->code !== M\Devise::REFERENCE ? Argent::formatDevise($e->montant_devise, $e->devise->code) : '', $e->montant]);
+
+        return new Etat($titre, $sousTitre, [['Dépense', 'texte'], ['Phase', 'texte'], ['Nature', 'texte'], ['Saisi par', 'texte'], ['Date', 'texte'], ['Attente (jours)', 'nombre'], ['Montant saisi', 'texte'], ['Montant (FCFA)', 'montant']],
+            $rows->all(), ['TOTAL réservé', '', '', '', '', '', '', Argent::somme($rows->pluck(7))]);
+    }
+
+    /**
+     * Dépenses inscrites au PIP, par rubrique de la nomenclature, puis dépenses hors PIP : la somme des lignes est le
+     * total des dépenses filtrées. L'inscription au PIP est indépendante du rattachement au PTBA.
+     */
+    private function pipRubriques(string $titre, string $sousTitre, array $f): Etat
+    {
+        $liste = $this->requeteDepenses($f)->get();
+        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all());
+        $rubriques = M\RubriquePip::pluck('libelle', 'id');
+        $groupes = $liste->groupBy(fn ($o) => $o->inscrit_pip ? 'P'.($o->rubrique_pip_id ?? 0) : 'H');
+        $rows = $groupes->map(function ($g, $cle) use ($m, $rubriques) {
+            $somme = fn ($c) => Argent::somme($g->map(fn ($x) => $m[$x->id][$c]));
+            $nom = $cle === 'H' ? 'Hors PIP' : ($rubriques[(int) substr($cle, 1)] ?? 'Inscrit au PIP, sans rubrique');
+
+            return [($cle === 'H' ? 'Hors PIP' : 'Inscrit au PIP'), $nom, $g->count(), $somme('engage'), $somme('mandate'), $somme('paye')];
+        })->sortBy(fn ($r) => ($r[0] === 'Hors PIP' ? '2' : '1').mb_strtolower($r[1]))->values();
+        $total = fn (int $i) => Argent::somme($rows->pluck($i));
+
+        return new Etat($titre, $sousTitre, [['Inscription', 'texte'], ['Rubrique', 'texte'], ['Dépenses', 'nombre'], ['Engagé', 'montant'], ['Ordonnancé', 'montant'], ['Décaissé', 'montant']],
+            $rows->all(), ['TOTAL', '', $rows->sum(2), $total(3), $total(4), $total(5)]);
+    }
+
+    /**
+     * Engagé, ordonnancé et décaissé par tiers : fournisseur, bénéficiaire enregistré ou bénéficiaire en texte libre
+     * (regroupé sur son libellé). La somme des lignes est le total des dépenses filtrées.
+     */
+    private function tiers(string $titre, string $sousTitre, array $f): Etat
+    {
+        $liste = $this->requeteDepenses($f)->get();
+        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all());
+        $groupes = $liste->groupBy(fn ($o) => $o->fournisseur_id ? 'F'.$o->fournisseur_id : ($o->beneficiaire_id ? 'B'.$o->beneficiaire_id : 'L'.mb_strtolower(trim($o->beneficiaire))));
+        $rows = $groupes->map(function ($g) use ($m) {
+            $o = $g->first();
+            $type = $o->fournisseur_id ? 'Fournisseur' : ($o->beneficiaire_id ? 'Bénéficiaire enregistré' : 'Texte libre');
+            $somme = fn ($c) => Argent::somme($g->map(fn ($x) => $m[$x->id][$c]));
+            $engage = $somme('engage');
+            $paye = $somme('paye');
+
+            return [$type, $o->beneficiaire, $g->count(), $engage, $somme('mandate'), $paye, Argent::moins($engage, $paye)];
+        })->sortBy(fn ($r) => $r[0].'|'.mb_strtolower($r[1]))->values();
+        $total = fn (int $i) => Argent::somme($rows->pluck($i));
+
+        return new Etat($titre, $sousTitre, [['Type de tiers', 'texte'], ['Nom', 'texte'], ['Dépenses', 'nombre'], ['Engagé', 'montant'], ['Ordonnancé', 'montant'], ['Décaissé', 'montant'], ['Engagé non décaissé', 'montant']],
+            $rows->all(), ['TOTAL', '', $rows->sum(2), $total(3), $total(4), $total(5), $total(6)]);
+    }
+
+    /** Avancement physique comparé à l'avancement financier, par composante et activité. */
+    private function ecarts(string $titre, array $f): Etat
+    {
+        $ptba = M\Ptba::findOrFail($f['ptba_id'] ?? 0);
+        RegleMetier::si(! $ptba->version_en_vigueur_id, 'Aucune version.');
+        $e = app(EcartsService::class)->construire($ptba);
+        $colonnes = fn (array $x) => [$x['cout'], $x['paye'], $x['physique'], $x['financier'], $x['ecart'], $x['alerte'] ? EcartsService::ALERTES[$x['alerte']] : ''];
+
+        return new Etat($titre, $ptba->code.' — '.$ptba->intitule.' · alerte au-delà de '.EcartsService::SEUIL.' points d\'écart',
+            [['Élément', 'texte'], ['Type', 'texte'], ['Coût prévu', 'montant'], ['Décaissé', 'montant'], ['Physique', 'taux'], ['Financier', 'taux'], ['Écart (points)', 'taux'], ['Alerte', 'texte']],
+            array_map(fn ($l) => array_merge([str_repeat('   ', $l['niveau']).$l['noeud']->code.' — '.$l['noeud']->libelle, $l['type'] === 'activite' ? 'Activité' : 'Composante'], $colonnes($l)), $e['lignes']),
+            array_merge(['TOTAL', ''], $colonnes($e['total'])));
     }
 
     private function suiviPhysique(string $titre, array $f): Etat

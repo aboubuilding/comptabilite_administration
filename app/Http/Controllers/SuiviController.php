@@ -6,8 +6,8 @@ use App\Models\ElementVersion;
 use App\Models\Indicateur;
 use App\Models\Ptba;
 use App\Models\Realisation;
+use App\Services\Ptba\EcartsService;
 use App\Services\Ptba\SuiviPhysiqueService;
-use App\Support\Droits;
 use Illuminate\Http\Request;
 
 /** Activités et suivi physique, tous PTBA confondus. */
@@ -53,6 +53,15 @@ class SuiviController extends Controller
         ]);
     }
 
+    /** Avancement physique comparé à l'avancement financier. */
+    public function ecarts(Request $request, EcartsService $ecarts)
+    {
+        $ptbas = $this->ptbas($request)->whereNotNull('version_en_vigueur_id')->values();
+        $ptba = $ptbas->firstWhere('id', (int) $request->query('ptba_id')) ?? $ptbas->first();
+
+        return view('suivi.ecarts', ['ptbas' => $ptbas->pluck('code', 'id'), 'ptba' => $ptba, 'ecarts' => $ptba ? $ecarts->construire($ptba) : null]);
+    }
+
     public function realiser(Request $request, Indicateur $indicateur)
     {
         $d = $request->validate(['quantite' => ['required', 'string', 'max:30'], 'date_effective' => ['required', 'date'], 'commentaire' => ['nullable', 'string', 'max:2000']]);
@@ -75,6 +84,4 @@ class SuiviController extends Controller
 
         return $this->succes('Statut d\'exécution mis à jour.');
     }
-
-
 }

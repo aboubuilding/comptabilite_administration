@@ -8,6 +8,7 @@ use App\Models\JournalAudit;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Services\OrganisationService;
+use App\Services\PlateformeTableauService;
 use App\Support\Audit\Journal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -27,6 +28,15 @@ class PlateformeController extends Controller
         return view('plateforme.index', [
             'organisations' => Organisation::withCount('users')->when($request->query('statut'), fn ($q, $s) => $q->where('statut', $s))->latest('id')->paginate(25)->withQueryString(),
         ]);
+    }
+
+    /** Exécution consolidée de la plateforme et activité récente ; chaque consultation est journalisée. */
+    public function tableau(PlateformeTableauService $tableau)
+    {
+        Gate::authorize('viewAny', Organisation::class);
+        Journal::tracer('consultation_tableau_plateforme');
+
+        return view('plateforme.tableau', $tableau->construire());
     }
 
     public function show(int $id)

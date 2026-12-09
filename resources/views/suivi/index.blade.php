@@ -1,5 +1,6 @@
 <x-layouts.app titre="Suivi physique">
     <x-filtres :reset="route('suivi')"><x-champ nom="ptba_id" libelle="PTBA (version en vigueur)" :options="$ptbas" :valeur="$ptba?->id" :vide="false" col="col-md-4" data-auto-submit="1" /></x-filtres>
+    @include('suivi._onglets')
     @if (! $ptba)
         <p class="text-muted">Aucun PTBA pour l’exercice actif.</p>
     @else

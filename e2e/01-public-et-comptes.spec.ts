@@ -40,7 +40,9 @@ test('les trois profils : l\'administrateur fait tout, le comptable saisit, le d
     await menu.getByRole('button', { name: 'Administration' }).click();
     await expect(menu.getByRole('link', { name: 'Utilisateurs' })).toBeVisible();
     await expect(menu.getByText('Rôles et permissions')).toHaveCount(0);
-    await expect(menu.getByText('À valider')).toHaveCount(0);
+    // La validation est facultative par phase (lot 6) : la file des saisies à valider est offerte à qui peut valider.
+    await menu.getByRole('button', { name: 'Exécution', exact: true }).click();
+    await expect(menu.getByRole('link', { name: 'Saisies à valider' })).toBeVisible();
 
     const comptable = await profil(browser, 'comptable@demo.test');
     const menuComptable = comptable.getByRole('navigation', { name: 'Menu principal' });
@@ -56,6 +58,7 @@ test('les trois profils : l\'administrateur fait tout, le comptable saisit, le d
     await expect(directeur.getByRole('link', { name: 'Nouveau PTBA' })).toHaveCount(0);
     await directeur.goto('/depenses');
     await expect(directeur.getByRole('link', { name: /Nouvelle dépense/ })).toHaveCount(0);
+    await expect(directeur.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Saisies à valider' })).toHaveCount(0);
     await directeur.getByTestId('liste-depenses').locator('tbody a').first().click();
     await expect(directeur.getByTestId('evenements')).toBeVisible();
     await expect(directeur.getByRole('button', { name: /Saisir|Annuler|Rectifier|Modifier/ })).toHaveCount(0);

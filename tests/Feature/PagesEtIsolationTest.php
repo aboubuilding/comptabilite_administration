@@ -27,12 +27,12 @@ function visiter($test, M\User $user, string $url)
 function urlsDe(int $organisation): array
 {
     return Tenant::pour($organisation, function () {
-        $urls = ['/tdrs', '/tdrs/creer', '/tableau-de-bord', '/profil', '/ptbas', '/ptbas/creer', '/projets', '/projets/creer', '/circuits', '/activites', '/suivi-physique',
+        $urls = ['/tdrs', '/tdrs/creer', '/tableau-de-bord', '/profil', '/ptbas', '/ptbas/creer', '/projets', '/projets/creer', '/circuits', '/activites', '/suivi-physique', '/suivi-physique/ecarts',
             '/financements', '/mobilisations', '/mobilisations/creer', '/depenses', '/depenses?rattachement=hors_ptba', '/depenses/creer', '/depenses/creer?rattachement=hors_ptba',
             '/depenses?a_valider=1&exercice_id=tous', '/lignes-hors-ptba', '/lignes-hors-ptba/creer',
             '/marches', '/marches/creer', '/livrables', '/factures', '/situation', '/etats', '/imports', '/audit', '/audit/parcours',
             '/administration/organisation', '/administration/utilisateurs', '/administration/utilisateurs/create', '/imports/modele'];
-        foreach (['directions', 'services', 'exercices', 'bailleurs', 'sources', 'fournisseurs', 'comptes-tresorerie', 'categories', 'rubriques-pip'] as $ref) {
+        foreach (['directions', 'services', 'exercices', 'bailleurs', 'sources', 'fournisseurs', 'beneficiaires', 'comptes-tresorerie', 'categories', 'rubriques-pip'] as $ref) {
             array_push($urls, "/referentiels/$ref", "/referentiels/$ref/creer");
         }
         foreach (['direction', 'ptba', 'composante', 'activite', 'source', 'bailleur', 'exercice', 'ligne'] as $par) {
@@ -71,7 +71,7 @@ function urlsObjets(int $organisation): array
         foreach (M\Projet::all() as $projet) {
             array_push($urls, "/projets/{$projet->id}", "/projets/{$projet->id}/modifier");
         }
-        foreach (['depenses' => M\Operation::class, 'mobilisations' => M\Mobilisation::class, 'marches' => M\Marche::class, 'fournisseurs' => M\Fournisseur::class, 'imports' => M\Import::class] as $base => $classe) {
+        foreach (['depenses' => M\Operation::class, 'mobilisations' => M\Mobilisation::class, 'marches' => M\Marche::class, 'fournisseurs' => M\Fournisseur::class, 'beneficiaires' => M\Beneficiaire::class, 'imports' => M\Import::class] as $base => $classe) {
             foreach ($classe::all() as $o) {
                 $urls[] = "/$base/{$o->id}";
             }

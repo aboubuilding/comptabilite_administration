@@ -204,6 +204,14 @@ réservé aux dépenses d'un ancien circuit).
   utilisateur que son auteur) et **pièces exigées** (natures de pièce sans lesquelles la saisie est refusée).
 - Un seul circuit actif par portée (PTBA, hors PIP) : « Rendre actif » désactive l'ancien.
 
+### Valider les saisies (Exécution → Saisies à valider)
+Quand une phase du circuit exige une validation, la saisie réserve son montant mais ne compte pas. La file regroupe
+les saisies que vous pouvez valider : cochez-en une ou plusieurs puis « Valider la sélection », ou « Rejeter la
+sélection » avec un motif. Chaque saisie garde ses contrôles : vous ne validez jamais vos propres saisies (elles sont
+listées à part), les pièces exigées doivent être jointes, l'exercice doit être ouvert ; les refus sont expliqués
+un à un. La cloche de l'en-tête signale les saisies à valider et les décisions prises sur les vôtres ; la page
+Notifications les liste et permet de tout marquer comme lu.
+
 ### Corriger ou annuler
 Une saisie validée ne se modifie plus et ne s'efface jamais : elle se corrige par une nouvelle saisie datée et motivée.
 - **Rectifier** : indiquez le nouveau montant ; l'écart est enregistré à la date de la rectification.
@@ -212,6 +220,13 @@ Une saisie validée ne se modifie plus et ne s'efface jamais : elle se corrige p
   une validation, la correction l'attend aussi.
 - Une correction ne fait jamais dépasser la phase suivante : annulez d'abord le décaissement, puis l'engagement.
 - **Modifier les informations** (objet, bénéficiaire, description) ne touche pas aux montants.
+
+### Fournisseurs et bénéficiaires
+Une dépense est faite au nom d'un **fournisseur** (Marchés et tiers → Fournisseurs), d'un **bénéficiaire enregistré**
+(Marchés et tiers → Bénéficiaires : agent, partenaire, association, population) ou, à défaut, d'un libellé libre —
+jamais de deux à la fois. Le nom est conservé sur la dépense : le renommer ensuite ne change pas l'historique. La fiche
+d'un fournisseur ou d'un bénéficiaire montre ses dépenses, l'engagé, le décaissé et le reste. L'état « Paiements par
+fournisseur et bénéficiaire » totalise par tiers, avec les mêmes totaux que la situation.
 
 ## 6. Dépenses hors PTBA
 1. **Lignes et crédits hors PTBA** : les crédits s'appliquent dès l'enregistrement.
@@ -224,6 +239,14 @@ sert de filtre.
 **PTBA → Suivi physique** : quantités réalisées (ajoutées au cumul), date effective, commentaire, pièce.
 Une erreur s'annule avec un motif. Taux d'une activité = moyenne de ses résultats pondérée par leur poids ;
 taux global = moyenne pondérée par le coût des activités. Les activités sans résultat attendu sont exclues.
+
+### Écarts physique et financier
+Onglet « Écarts physique et financier » du suivi physique : pour chaque activité, composante et pour le PTBA, le
+taux physique (résultats attendus réalisés, pondéré par le coût), le taux financier (décaissé validé / coût prévu,
+sur les montants cumulés) et l'écart en points. Une alerte s'affiche au-delà de 20 points : « Dépense en avance sur le
+physique » (rouge) ou « Physique en avance sur la dépense » (orange). Les activités sans cible sont listées mais
+n'entrent pas dans la comparaison. L'état « Écarts physique et financier » s'exporte en Excel et en PDF.
+
 
 ## 8. Reporting
 - **Tableau de bord** : cliquez sur un indicateur pour ouvrir son détail.
@@ -245,13 +268,24 @@ taux global = moyenne pondérée par le coût des activités. Les activités san
 - **Graphiques** du tableau de bord : cliquez sur un segment (mois, direction, source, PTBA ou hors PTBA) pour ouvrir
   la situation filtrée sur ce segment. Les mois n'ouvrent la situation que si un exercice est choisi.
 - **États et exports** : à l'écran, en Excel et en PDF, avec les mêmes totaux, dont « Budget initial et budget
-  actualisé », « Suivi par activité et par source » et « Consolidation PTBA, composante, activité ».
+  actualisé », « Dépenses par rubrique PIP », « Suivi par activité et par source » et « Consolidation PTBA, composante, activité ».
 
 | Indicateur | Définition |
 |---|---|
 | Disponible | crédits − décaissé (validé, et en attente de validation) |
 | Taux d'engagement, d'ordonnancement, de décaissement | montant validé cumulé de la phase / crédits |
 | « — » | dénominateur nul |
+
+### Tableaux de bord
+- **Organisation** : indicateurs cliquables, graphiques cliquables, saisies à valider, montant en attente de
+  validation, activités en retard et activités dont l'avancement financier s'écarte du physique.
+- **Plateforme** (administrateur général, menu Plateforme → Tableau de bord) : organisations par statut, demandes
+  à traiter, activité récente, exécution consolidée et par organisation. Chaque consultation est journalisée.
+
+### Rapports (Reporting → États et exports)
+Rangés par thème : Planification, Financement, Exécution des dépenses (dont « Saisies en attente de validation »,
+« Paiements par fournisseur et bénéficiaire », « Dépenses en devises »), Hors PTBA et PIP, Suivi et consolidation.
+Chaque rapport s'affiche, puis s'exporte en Excel ou en PDF avec les mêmes totaux ; l'export est journalisé.
 
 ## 9. Audit (administrateur et directeur)
 **Journal d'audit** : qui, quand, quoi, d'où (adresse IP), par quelle page, anciennes et nouvelles valeurs, motif ;

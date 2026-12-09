@@ -4,6 +4,7 @@ namespace App\Services\Execution;
 
 use App\Enums\StatutPtba;
 use App\Enums\TypeElement;
+use App\Models\Beneficiaire;
 use App\Models\Circuit;
 use App\Models\CircuitPhase;
 use App\Models\CircuitVersion;
@@ -193,6 +194,7 @@ class DepenseService
             }
             $ev->forceFill(['statut' => $statut, 'valide_par' => $user->id, 'valide_le' => now(), 'motif_rejet' => $motif])->save();
             $this->controler($op);
+            app(NotificationsSaisies::class)->decision($ev, $op);
             Journal::tracer($statut === 'valide' ? 'validation' : 'rejet', $ev, null, null, $motif);
 
             return $ev;
@@ -251,6 +253,7 @@ class DepenseService
             $this->exigerOuvert($op);
             $ev->save();
             $this->controler($op, $ev);
+            $this->prevenir($ev, $op);
             Journal::tracer($nature, $o, null, ['ecart' => $ecart] + ($code !== Devise::REFERENCE ? ['ecart_devise' => $ecartDevise.' '.$code] : []), trim($d['motif']));
 
             return $ev;
@@ -264,7 +267,7 @@ class DepenseService
             $op = $this->verrouiller($operation);
             Droits::exiger($user, 'engagements.saisir', $op->direction_id);
             $this->exigerOuvert($op);
-            $op->fill(['objet' => $d['objet'], 'description' => $d['description'] ?? null] + (! $op->fournisseur_id && filled($d['beneficiaire'] ?? null) ? ['beneficiaire' => $d['beneficiaire']] : []))->save();
+            $op->fill(['objet' => $d['objet'], 'description' => $d['description'] ?? null] + (! $op->fournisseur_id && ! $op->beneficiaire_id && filled($d['beneficiaire'] ?? null) ? ['beneficiaire' => $d['beneficiaire']] : []))->save();
 
             return $op;
         });
@@ -331,6 +334,7 @@ class DepenseService
         $this->ajouterPieces($ev, $phase, $fichiers, $user);
         $this->exigerPiecesRequises($ev, $phase);
         $this->controler($op, $ev);
+        $this->prevenir($ev, $op);
 
         return $ev;
     }
@@ -511,7 +515,10 @@ class DepenseService
         $ligne = LigneBudgetaire::with(['ptba', 'exercice'])->findOrFail($d['ligne_budgetaire_id']);
         $fournisseur = ! empty($d['fournisseur_id']) ? Fournisseur::findOrFail($d['fournisseur_id']) : null;
         RegleMetier::si($fournisseur && ! $fournisseur->actif, 'Ce fournisseur est inactif.');
-        $beneficiaire = $fournisseur?->raison_sociale ?? trim((string) ($d['beneficiaire'] ?? ''));
+        $enregistre = ! empty($d['beneficiaire_id']) ? Beneficiaire::findOrFail($d['beneficiaire_id']) : null;
+        RegleMetier::si($enregistre && ! $enregistre->actif, 'Ce bénéficiaire est inactif.');
+        RegleMetier::si($fournisseur && $enregistre, 'Choisissez un fournisseur ou un bénéficiaire enregistré, pas les deux.');
+        $beneficiaire = $fournisseur?->raison_sociale ?? $enregistre?->nom ?? trim((string) ($d['beneficiaire'] ?? ''));
         RegleMetier::si($beneficiaire === '', 'Indiquez le fournisseur ou le bénéficiaire.');
 
         $activite = null;
@@ -547,6 +554,7 @@ class DepenseService
             'inscrit_pip' => $inscrit,
             'rubrique_pip_id' => $inscrit ? (($d['rubrique_pip_id'] ?? null) ?: $pipParDefaut['rubrique']) : null,
             'fournisseur_id' => $fournisseur?->id,
+            'beneficiaire_id' => $enregistre?->id,
             'beneficiaire' => $beneficiaire,
             'marche_id' => ($d['marche_id'] ?? null) ?: null,
             'tdr_id' => ($d['tdr_id'] ?? null) ?: null,
@@ -606,6 +614,14 @@ class DepenseService
         }
         $exercice = Exercice::findOrFail($op->exercice_id);
         RegleMetier::si(! $exercice->estOuvert(), 'L\'exercice '.$exercice->annee.' n\'est pas ouvert.');
+    }
+
+    /** Une saisie qui attend sa validation prévient les validateurs de la direction. */
+    private function prevenir(Evenement $ev, Operation $op): void
+    {
+        if ($ev->statut === 'en_attente') {
+            app(NotificationsSaisies::class)->aValider($ev, $op);
+        }
     }
 
     private function transaction(callable $traitement): mixed

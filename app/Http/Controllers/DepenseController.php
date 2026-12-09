@@ -86,6 +86,7 @@ class DepenseController extends Controller
         return view('depenses.create', [
             'hors' => $hors, 'credits' => $credits, 'creditChoisi' => $request->query('credit'), 'version' => $version, 'phase' => $phase,
             'fournisseurs' => M\Fournisseur::where('actif', true)->orderBy('raison_sociale')->pluck('raison_sociale', 'id'),
+            'beneficiaires' => M\Beneficiaire::where('actif', true)->orderBy('nom')->pluck('nom', 'id'),
             'marches' => M\Marche::with('fournisseur')->whereIn('statut', ['attribue', 'execution'])
                 ->when($activite, fn ($q) => $q->where(fn ($q) => $q->where('activite_element_id', $activite)->orWhereNull('activite_element_id')))
                 ->get()->mapWithKeys(fn ($m) => [$m->id => $m->reference.' — '.Str::limit($m->objet, 50).' ('.$m->fournisseur->raison_sociale.')']),

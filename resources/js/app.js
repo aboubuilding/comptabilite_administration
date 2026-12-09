@@ -99,6 +99,16 @@ document.querySelectorAll('canvas[data-graphique]').forEach((canvas) => {
     });
 });
 
+// Traitement par lot : le bouton cliqué fixe l'action, la case d'en-tête coche ou décoche toutes les lignes.
+document.addEventListener('click', (e) => {
+    const bouton = e.target.closest('[data-action-lot]');
+    if (bouton) bouton.form.querySelector('input[name=action]').value = bouton.dataset.actionLot;
+});
+document.addEventListener('change', (e) => {
+    const tout = e.target.closest('[data-tout-cocher]');
+    if (tout) document.querySelectorAll(`${tout.dataset.toutCocher} input[name="ids[]"]`).forEach((c) => (c.checked = tout.checked));
+});
+
 // Consolidation : replier ou déplier les sous-niveaux d'une ligne de l'arbre.
 document.querySelectorAll('[data-bascule]').forEach((bouton) => {
     bouton.addEventListener('click', () => {

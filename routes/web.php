@@ -25,6 +25,7 @@ Route::middleware('auth')->group(function () {
 
     /* ---------- Plateforme (Super Administrateur) ---------- */
     Route::middleware('super')->prefix('plateforme')->name('plateforme.')->group(function () {
+        Route::get('tableau-de-bord', [C\PlateformeController::class, 'tableau'])->name('tableau');
         Route::get('organisations', [C\PlateformeController::class, 'index'])->name('organisations.index');
         Route::get('organisations/{id}', [C\PlateformeController::class, 'show'])->name('organisations.show');
         Route::post('organisations/{id}/approuver', [C\PlateformeController::class, 'approuver'])->name('organisations.approuver');
@@ -55,6 +56,7 @@ Route::middleware('auth')->group(function () {
         Route::get('referentiels/{ref}/{id}/modifier', [C\ReferentielController::class, 'edit'])->name('referentiels.edit');
         Route::put('referentiels/{ref}/{id}', [C\ReferentielController::class, 'update'])->name('referentiels.update');
         Route::get('fournisseurs/{fournisseur}', [C\FournisseurController::class, 'show'])->name('fournisseurs.show')->middleware('can:fournisseurs.consulter');
+        Route::get('beneficiaires/{beneficiaire}', [C\BeneficiaireController::class, 'show'])->name('beneficiaires.show')->middleware('can:fournisseurs.consulter');
         Route::post('fournisseurs/{fournisseur}/coordonnees', [C\FournisseurController::class, 'coordonnees'])->name('fournisseurs.coordonnees')->middleware('can:fournisseurs.coordonnees_bancaires');
         Route::put('fournisseurs/{fournisseur}/coordonnees', [C\FournisseurController::class, 'majCoordonnees'])->name('fournisseurs.coordonnees.update')->middleware('can:fournisseurs.coordonnees_bancaires');
 
@@ -109,6 +111,7 @@ Route::middleware('auth')->group(function () {
             Route::delete('ptbas/{ptba}/elements/{element}/indicateurs/{indicateur}', [C\PtbaStructureController::class, 'retirerIndicateur'])->name('ptbas.indicateurs.destroy');
             Route::get('activites', [C\SuiviController::class, 'activites'])->name('activites');
             Route::get('suivi-physique', [C\SuiviController::class, 'index'])->name('suivi');
+            Route::get('suivi-physique/ecarts', [C\SuiviController::class, 'ecarts'])->name('suivi.ecarts');
             Route::post('indicateurs/{indicateur}/realisations', [C\SuiviController::class, 'realiser'])->name('realisations.store');
             Route::post('realisations/{realisation}/annuler', [C\SuiviController::class, 'annuler'])->name('realisations.annuler');
             Route::post('activites/{noeud}/statut', [C\SuiviController::class, 'statut'])->name('activites.statut');
@@ -136,6 +139,8 @@ Route::middleware('auth')->group(function () {
             Route::put('depenses/{operation}', [C\DepenseController::class, 'update'])->name('depenses.update');
             Route::post('depenses/{operation}/phases/{phase}', [C\DepenseController::class, 'saisir'])->name('depenses.saisir');
             Route::put('saisies/{evenement}', [C\DepenseController::class, 'modifierSaisie'])->name('evenements.update');
+            Route::get('validations', [C\ValidationController::class, 'index'])->name('validations.index')->middleware('can:depenses.valider');
+            Route::post('validations', [C\ValidationController::class, 'lot'])->name('validations.lot')->middleware('can:depenses.valider');
             Route::post('saisies/{evenement}/{action}', [C\DepenseController::class, 'decider'])->name('evenements.decider')->whereIn('action', ['valider', 'rejeter', 'retirer']);
             Route::post('saisies/{evenement}/corriger/{nature}', [C\DepenseController::class, 'corriger'])->name('evenements.corriger')->whereIn('nature', ['rectification', 'annulation']);
         });
@@ -177,6 +182,8 @@ Route::middleware('auth')->group(function () {
         });
 
         /* Pièces jointes */
+        Route::get('notifications', [C\NotificationController::class, 'index'])->name('notifications.index');
+        Route::post('notifications/lues', [C\NotificationController::class, 'lues'])->name('notifications.lues');
         Route::post('pieces/{type}/{id}', [C\PieceJointeController::class, 'store'])->name('pieces.store');
         Route::get('pieces/{piece}', [C\PieceJointeController::class, 'show'])->name('pieces.show');
         Route::delete('pieces/{piece}', [C\PieceJointeController::class, 'destroy'])->name('pieces.destroy');

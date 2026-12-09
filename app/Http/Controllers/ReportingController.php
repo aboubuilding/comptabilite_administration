@@ -99,6 +99,7 @@ class ReportingController extends Controller
     {
         return view('etats.index', [
             'catalogue' => collect(EtatsService::CATALOGUE)->filter(fn ($e) => empty($e[3]) && $request->user()->peut($e[1])),
+            'themes' => EtatsService::THEMES,
         ] + self::listesFiltres());
     }
 

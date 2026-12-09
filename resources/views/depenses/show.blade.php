@@ -93,7 +93,7 @@
             <x-carte titre="Informations">
                 <dl class="fiche">
                     <dt>Objet</dt><dd>{{ $op->objet }}</dd>
-                    <dt>Bénéficiaire</dt><dd>@if ($op->fournisseur)<a href="{{ route('fournisseurs.show', $op->fournisseur) }}">{{ $op->beneficiaire }}</a>@else{{ $op->beneficiaire }}@endif</dd>
+                    <dt>Bénéficiaire</dt><dd>@if ($op->fournisseur)<a href="{{ route('fournisseurs.show', $op->fournisseur) }}">{{ $op->beneficiaire }}</a>@elseif ($op->beneficiaire_id && auth()->user()->peut('fournisseurs.consulter'))<a href="{{ route('beneficiaires.show', $op->beneficiaire_id) }}">{{ $op->beneficiaire }}</a>@else{{ $op->beneficiaire }}@endif</dd>
                     <dt>Circuit</dt><dd>{{ $op->circuitVersion->circuit->libelle }} — version {{ $op->circuitVersion->numero }}</dd>
                     <dt>Exercice</dt><dd>{{ $op->exercice->annee }}</dd>
                     <dt>Rattachement</dt><dd>@if ($op->ptba)<a href="{{ route('ptbas.show', $op->ptba) }}">{{ $op->ptba->code }}</a>@else Hors PTBA — {{ $op->categorie?->libelle }}@endif</dd>
@@ -120,7 +120,7 @@
         @can('engagements.saisir', $op)
             <x-modale modale-id="modifier-depense" titre="Modifier les informations" icone="pencil" :action="route('depenses.update', $op)" methode="PUT" ajax>
                 <x-champ nom="objet" libelle="Objet" :valeur="$op->objet" requis />
-                @unless ($op->fournisseur_id)<x-champ nom="beneficiaire" libelle="Bénéficiaire" :valeur="$op->beneficiaire" />@endunless
+                @unless ($op->fournisseur_id || $op->beneficiaire_id)<x-champ nom="beneficiaire" libelle="Bénéficiaire" :valeur="$op->beneficiaire" />@endunless
                 <x-champ nom="description" libelle="Description" type="textarea" :valeur="$op->description" col="col-12" />
             </x-modale>
         @endcan

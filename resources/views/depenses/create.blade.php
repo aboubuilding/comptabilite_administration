@@ -22,7 +22,8 @@
         </x-groupe>
         <x-groupe titre="Bénéficiaire" icone="truck">
             <x-champ nom="fournisseur_id" libelle="Fournisseur" :options="$fournisseurs" />
-            <x-champ nom="beneficiaire" libelle="Ou autre bénéficiaire" />
+            <x-champ nom="beneficiaire_id" libelle="Ou bénéficiaire enregistré" :options="$beneficiaires" />
+            <x-champ nom="beneficiaire" libelle="Ou autre bénéficiaire (texte libre)" />
         </x-groupe>
         <x-groupe titre="Élément d'exécution (facultatif : un TDR ou un marché)" icone="link-45deg">
             @unless ($hors)<x-champ nom="tdr_id" libelle="TDR" :options="$tdrs" :valeur="$tdrChoisi" vide="— Aucun —" />@endunless

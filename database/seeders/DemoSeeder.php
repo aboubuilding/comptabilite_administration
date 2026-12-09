@@ -7,6 +7,7 @@ use App\Enums\TypeElement;
 use App\Imports\ImportPtbaService;
 use App\Models\AffectationRole;
 use App\Models\Bailleur;
+use App\Models\Beneficiaire;
 use App\Models\CategorieDepense;
 use App\Models\Circuit;
 use App\Models\CircuitPhase;
@@ -243,7 +244,14 @@ class DemoSeeder extends Seeder
         $appui = $engager('A2.1', 'PNUD', '3800', '2026-11-18', 'Appui technique facturé en euros', 'F003', ['tdr_id' => $tdrEtude->id] + $euro);
         $errone = $engager('A2.2', 'BM', '1000000', '2026-11-20', 'Reprographie saisie en double', 'F002');
         $depenses->corriger(Evenement::where('operation_id', $errone->id)->firstOrFail(), 'annulation', ['date_evenement' => '2026-11-21', 'motif' => 'Saisie en double (DÉMO)'], $this->par('comptable'));
+        // Bénéficiaires enregistrés (lot 9) : une association locale appuyée, une délégation régionale.
+        $beneficiaires = [
+            Beneficiaire::create(['code' => 'B001', 'nom' => 'Association des femmes de Kara DÉMO', 'type' => 'association', 'identifiant' => 'ASSO-DEMO-1', 'telephone' => '00 00 00 10']),
+            Beneficiaire::create(['code' => 'B002', 'nom' => 'Délégation régionale du Nord DÉMO', 'type' => 'partenaire']),
+        ];
+        $appuiAsso = $engager('A2.2', 'ETAT', '1500000', '2026-10-05', 'Appui aux associations locales', 'F001', ['fournisseur_id' => null, 'beneficiaire_id' => $beneficiaires[0]->id]);
 
+        $saisir($appuiAsso, 'engagement', '1500000', '2026-10-20', [], 'service_fait');
         $saisir($d1, 'engagement', '9000000', '2026-05-10', ['facture_id' => $facture->id, 'observations' => 'Service fait : première session réceptionnée (DÉMO)'], 'facture');
         $saisir($d3, 'engagement', '10000000', '2026-06-20', [], 'service_fait');
         $saisir($d4, 'engagement', '4000000', '2026-08-03', [], 'service_fait');

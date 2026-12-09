@@ -17,6 +17,11 @@ class Operation extends Modele implements Dossier
 
     protected $casts = ['inscrit_pip' => 'boolean'];
 
+    public function beneficiaireEnregistre()
+    {
+        return $this->belongsTo(Beneficiaire::class, 'beneficiaire_id');
+    }
+
     public function evenements()
     {
         return $this->hasMany(Evenement::class)->orderBy('ordre_phase')->orderBy('date_evenement')->orderBy('id');

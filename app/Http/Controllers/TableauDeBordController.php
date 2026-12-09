@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models as M;
+use App\Services\Ptba\EcartsService;
 use App\Services\Ptba\SuiviPhysiqueService;
 use App\Services\Reporting\SituationService;
 use App\Support\Argent;
@@ -42,6 +43,17 @@ class TableauDeBordController extends Controller
             $activites = $activites->concat($suivi->activites($p->versionEnVigueur)->map(fn ($a) => $a + ['ptba' => $p]));
         }
 
+        // Activités dont l'avancement financier s'écarte du physique d'au moins le seuil d'alerte.
+        $ecarts = app(EcartsService::class);
+        $alertesEcarts = collect();
+        foreach ($ptbas->whereNotNull('version_en_vigueur_id') as $p) {
+            foreach ($ecarts->construire($p)['lignes'] as $l) {
+                if ($l['type'] === 'activite' && $l['alerte']) {
+                    $alertesEcarts->push($l + ['ptba' => $p]);
+                }
+            }
+        }
+
         $mensuel = $situation->mensuel($filtres);
         $directions = $situation->parDimension($lignesPtba, 'direction');
         $sources = $situation->parDimension($lignes, 'source');
@@ -69,7 +81,7 @@ class TableauDeBordController extends Controller
         return view('tableau-de-bord', $donnees + [
             'filtres' => $filtres, 'totaux' => $totaux, 'totauxPtba' => $totauxPtba, 'totauxHors' => $totauxHors, 'ptbas' => $ptbas,
             'tauxPhysique' => $suivi->tauxGlobal($activites), 'retards' => $activites->where('en_retard', true)->values(),
-            'aValider' => $aValider, 'recentes' => $recentes,
+            'aValider' => $aValider, 'recentes' => $recentes, 'alertesEcarts' => $alertesEcarts->sortByDesc(fn ($l) => abs((float) $l['ecart']))->values(),
             'graphiques' => [
                 'Évolution mensuelle' => ['type' => 'line', 'labels' => ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'], 'unite' => ' FCFA',
                     'liens' => $liensMois, 'series' => [['nom' => 'Engagements', 'valeurs' => array_values($mensuel['engage'])], ['nom' => 'Ordonnancements', 'valeurs' => array_values($mensuel['mandate'])], ['nom' => 'Décaissements', 'valeurs' => array_values($mensuel['paye'])]]],
