@@ -29,7 +29,7 @@ Décisions de l'utilisateur (2026-12-08) :
 | 4 | Import Excel (réimport sans doublons), export Excel et PDF | validé le 2026-12-08 (« OUI j valide ») ; branche `lot-4-import-export` |
 | 5 | Circuits paramétrables et versionnés | validé le 2026-12-08 (« ok ») ; branche `lot-5-circuits` |
 | 6 | Événements d'exécution, pièces, annulations | 6a validé le 2026-12-08 (« je valide le lot ») ; branche `lot-6-evenements` ; 6b (devises) validé le 2026-12-09 (« ok valide ») ; branche `lot-6b-devises` |
-| 7 | Suivi par activité et source, consolidation, détail au clic | livré le 2026-12-09, en attente de validation ; branche `lot-7-suivi` |
+| 7 | Suivi par activité et source, consolidation, détail au clic | validé le 2026-12-09 (« je valide ») ; branche `lot-7-suivi` |
 | 8 | Suivi physique | à faire |
 | 9 | Fournisseurs et bénéficiaires | à faire |
 | 10 | Dépenses hors PIP et circuit de validation | à faire |
@@ -282,7 +282,9 @@ complète, mise à jour de ce fichier.
   relancé : 5/5 puis suite) ; Playwright 25/25 (24 puis le scénario du graphique relancé après correction du clic).
 - Non fait, volontairement : test de charge (audit, ligne 35) ; consolidation entre organisations (lot 11).
 
-**Prochaine action :** validation du lot 7 par l'utilisateur ; ensuite plan du lot 8 (suivi physique).
+- **Validé par l'utilisateur le 2026-12-09 (« je valide »).**
+
+**Prochaine action :** plan du lot 8 (suivi physique) à soumettre à l'utilisateur.
 
 ## État au 2026-11-29
 Application recentrée sur le **reporting**. Développée et testée ; **en attente de recette par l'utilisateur**.
