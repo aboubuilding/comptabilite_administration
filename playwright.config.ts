@@ -10,6 +10,7 @@ const PORT = 8099;
 
 export default defineConfig({
     testDir: './e2e',
+    testIgnore: '**/guide/**',
     globalSetup: './e2e/global-setup.ts',
     fullyParallel: false,
     workers: 1,

@@ -5,6 +5,7 @@
     "scripts": {
         "build": "vite build",
         "test:e2e": "playwright test",
+        "guide:pdf": "playwright test --config=playwright.guide.config.ts",
         "test:e2e:rapport": "playwright show-report",
         "dev": "vite"
     },

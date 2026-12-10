@@ -46,6 +46,7 @@ Route::middleware('auth')->group(function () {
                 Route::put('organisation', [C\Admin\OrganisationController::class, 'update'])->name('organisation.update');
             });
             Route::get('logo', [C\Admin\OrganisationController::class, 'logo'])->name('organisation.logo');
+            Route::get('guide', [C\Admin\GuideController::class, 'telecharger'])->name('guide')->middleware('can:organisation.gerer');
             Route::resource('utilisateurs', C\Admin\UtilisateurController::class)->except(['show', 'destroy'])->parameters(['utilisateurs' => 'utilisateur'])->middleware('can:utilisateurs.gerer');
         });
 

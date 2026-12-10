@@ -440,3 +440,10 @@ Elles remplacent les points contraires du cahier des charges et de `CONCEPTION.m
 - Cahier des charges : fourni dans le premier message de la première session, pas en fichier.
 - La référence `direction_environnement` a été consultée en lecture seule, de même que le dépôt
   `aboubuilding/gesptba` cité en inspiration.
+
+## Guide de l'administrateur (demande du 2026-12-10)
+- PDF illustré (14 chapitres, une cinquantaine de captures, annexes règles et dépannage), téléchargeable par l'administrateur
+  depuis Administration → Guide de l'administrateur (PDF) ; téléchargement journalisé (`telechargement_guide`).
+- Généré par Playwright (`npm run guide:pdf`, `e2e/guide/`) sur les données DÉMO ; le PDF est versionné dans `resources/guides/`.
+- À régénérer après toute évolution notable de l'interface. Aucun nouveau paquet.
+- Tests : `GuideAdministrateurTest` (téléchargement, accès refusé au directeur et au comptable, journal, menu).

@@ -85,6 +85,7 @@ npx playwright install chromium
 npm run build
 npm run test:e2e                          # recrée gestion_ptba_e2e puis joue les scénarios
 npm run test:e2e:rapport
+npm run guide:pdf                         # régénère resources/guides/guide-administrateur.pdf (captures des données DÉMO)
 ```
 `phpunit.xml` fixe la base de test. Les tests de concurrence lancent des processus PHP en parallèle.
 Si PHP est ailleurs, définissez `PHP_BIN` avant Playwright. Port E2E réservé : 8099.

@@ -21,6 +21,11 @@ un bandeau le rappelle en permanence, « Quitter l'organisation » le ramène à
 plateforme : journal de toutes les organisations, filtrable par organisation, utilisateur, action, donnée, période,
 et « administrateur général seulement ».
 
+**Guide de l'administrateur (PDF illustré)** : Administration → « Guide de l'administrateur (PDF) » (administrateur
+seulement ; chaque téléchargement est journalisé). Il reprend tous les processus, avec captures d'écran, de la mise en
+route au reporting. Il est produit par `npm run guide:pdf` (captures des données DÉMO) : le régénérer après une
+évolution notable de l'interface.
+
 ## 2. Mise en route (administrateur)
 1. Demandez la création de votre organisation depuis la page publique ; la plateforme l'active.
 2. **Administration → Organisation** : identité, logo, modes de passation.
