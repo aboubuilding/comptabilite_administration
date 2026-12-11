@@ -24,7 +24,7 @@ class DepenseRequest extends EvenementRequest
     {
         return EvenementRequest::reglesSaisie() + [
             'ligne_budgetaire_id' => ['required', Regles::existe('lignes_budgetaires')],
-            'source_id' => ['required', Regles::existe('sources_financement')],
+            'source_id' => ['required_without:montants', 'nullable', Regles::existe('sources_financement')],
             'objet' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:3000'],
             'fournisseur_id' => ['nullable', Regles::existe('fournisseurs')],

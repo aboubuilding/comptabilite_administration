@@ -9,6 +9,14 @@ test('circuits : le brouillon se compose et se publie, la version publiée ne ch
 
     // Brouillon v2 de démonstration, avec un visa : une seconde phase « Engagement » y est refusée.
     await expect(admin.getByTestId('phases')).toContainText('Visa du contrôleur financier');
+    // Le brouillon se lit en organigramme ; un clic sur une phase ouvre sa modification.
+    const organigramme = admin.getByTestId('organigramme');
+    await expect(organigramme.locator('.node').first()).toBeVisible();
+    await organigramme.locator('.node').filter({ hasText: 'Visa du contrôleur' }).click();
+    await expect(admin.locator('.modal.show')).toContainText('Modifier la phase');
+    await admin.locator('.modal.show').getByRole('button', { name: 'Fermer', exact: true }).click();
+    await expect(admin.locator('.modal.show')).toHaveCount(0);
+    await admin.screenshot({ path: 'test-results/captures/circuit-organigramme.png', fullPage: true });
     const fenetre = await ouvrir(admin, 'Ajouter une phase');
     await fenetre.getByLabel('Libellé').fill('Second engagement');
     await fenetre.getByLabel('Type').selectOption('engagement');

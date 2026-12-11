@@ -1,17 +1,15 @@
-import { choisirOption, expect, joindre, ouvrir, profil, succes, test } from './outils';
+import { choisirOption, expect, imputer, joindre, ouvrir, profil, suivant, succes, terminerDepense, test } from './outils';
 import type { Locator, Page } from '@playwright/test';
-
-const LIGNE = /PTBA-DPSE-2026 · A1\.1 .* — ETAT /;
 
 /** Lance une dépense : la première saisie est celle de la première phase du circuit (ordonnancement par défaut). */
 async function lancer(page: Page, montant: string, objet: string): Promise<void> {
     await page.goto('/depenses/creer');
     await expect(page.getByTestId('circuit-applique')).toContainText('Seul le décaissement consomme les crédits');
-    await choisirOption(page, 'Ligne budgétaire et source de financement', LIGNE);
+    await imputer(page, 'A1.1', { ETAT: montant });
+    await suivant(page);
     await page.getByLabel('Objet').fill(objet);
     await choisirOption(page, 'Fournisseur', /Bureautique/);
-    await page.getByLabel('Montant *', { exact: true }).fill(montant);
-    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await terminerDepense(page);
 }
 
 /** Ouvre la fenêtre de saisie d'une phase (par son rang dans le circuit). */
@@ -37,11 +35,53 @@ const ligneSaisie = (page: Page, phase: string, nature: string) =>
 
 test('une première saisie au-delà du disponible est refusée et la saisie reste à l\'écran', async ({ browser }) => {
     const page = await profil(browser, 'comptable@demo.test');
-    await lancer(page, '50 000 000', 'Dépense excessive E2E');
-    await expect(page.getByRole('alert').filter({ hasText: 'Crédits insuffisants' })).toBeVisible();
-    await expect(page.getByLabel('Objet')).toHaveValue('Dépense excessive E2E');
+    await page.goto('/depenses/creer');
+    await imputer(page, 'A1.1', { ETAT: '50 000 000' });
+    await expect(page.getByTestId('sources-A1.1').getByText('Dépasse le disponible').filter({ visible: true })).toHaveCount(1);
+    await suivant(page);
+    // L'assistant reste à l'étape de l'imputation, la saisie est conservée.
+    await expect(page.getByRole('alert').filter({ hasText: 'dépasse son disponible' })).toBeVisible();
+    await expect(page.getByTestId('part-A1.1-ETAT')).toHaveValue('50 000 000');
+    await expect(page.getByLabel('Objet')).toBeHidden();
     await page.goto('/depenses');
     await expect(page.getByTestId('liste-depenses')).not.toContainText('Dépense excessive E2E');
+});
+
+test('dépense ventilée : un montant par source, un organigramme, une saisie de phase répartie', async ({ browser }) => {
+    const page = await profil(browser, 'comptable@demo.test');
+    await page.goto('/depenses/creer');
+    await page.locator('[data-ptba]').selectOption((await page.locator('[data-ptba] option', { hasText: /PTBA-DPSE-2026/ }).getAttribute('value'))!);
+    await page.getByTestId('activite-A1.1').check();
+    const sources = (await page.getByTestId('sources-A1.1').locator('tbody tr td:first-child strong').allInnerTexts()).slice(0, 2);
+    expect(sources).toHaveLength(2);
+    await imputer(page, 'A1.1', { [sources[0]]: '300 000', [sources[1]]: '200 000' });
+    await expect(page.getByTestId('total-pris')).toHaveText('500 000 FCFA');
+    await page.screenshot({ path: 'test-results/captures/assistant-imputation.png', fullPage: true });
+    await suivant(page);
+    await page.getByLabel('Objet').fill('Atelier cofinancé E2E');
+    await suivant(page);
+    await suivant(page);
+    await expect(page.getByTestId('recapitulatif')).toContainText(`Pris sur ${sources[0]}`);
+    await expect(page.getByTestId('recapitulatif')).toContainText('500 000 FCFA');
+    await page.getByRole('button', { name: 'Enregistrer la dépense' }).click();
+
+    await expect(page.locator('h1')).toContainText('Dépense DEP-');
+    await expect(page.getByTestId('organigramme').locator('.node')).toHaveCount(3);
+    await expect(page.getByTestId(`source-${sources[0]}`)).toContainText('300 000');
+    await expect(page.getByTestId(`source-${sources[1]}`)).toContainText('200 000');
+    await page.screenshot({ path: 'test-results/captures/depense-organigramme.png', fullPage: true });
+
+    // Un clic sur la phase suivante ouvre sa saisie, répartie par source.
+    await page.getByTestId('organigramme').locator('.node').filter({ hasText: 'Engagement' }).click();
+    const fenetre = page.locator('.modal.show');
+    await fenetre.getByLabel(`Montant — source ${sources[0]}`).fill('300000');
+    await fenetre.getByLabel(`Montant — source ${sources[1]}`).fill('200001');
+    await fenetre.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await expect(fenetre.getByRole('alert').first()).toContainText(`source ${sources[1]}`);
+    await fenetre.getByLabel(`Montant — source ${sources[1]}`).fill('200000');
+    await fenetre.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await succes(page, 'saisie enregistrée');
+    await expect(page.getByTestId('phase-2')).toContainText('500 000');
 });
 
 test('chaîne complète sans validation : ordonnancement, engagement, décaissement, plafonds, annulation et parcours', async ({ browser }) => {

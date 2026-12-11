@@ -98,3 +98,21 @@ export async function choisirOption(page: Page, libelleChamp: string, motif: Reg
 }
 
 export { expect };
+
+/** Étape 1 de l'assistant : le PTBA, l'activité, puis le montant pris sur chaque source. */
+export async function imputer(page: Page, activite: string, montants: Record<string, string>, ptba = /PTBA-DPSE-2026/): Promise<void> {
+    const liste = page.locator('[data-ptba]');
+    const valeur = (await liste.locator('option', { hasText: ptba }).first().getAttribute('value'))!;
+    if ((await liste.inputValue()) !== valeur) await liste.selectOption(valeur);
+    await page.getByTestId(`activite-${activite}`).check();
+    for (const [source, montant] of Object.entries(montants)) await page.getByTestId(`part-${activite}-${source}`).fill(montant);
+}
+
+export const suivant = (page: Page) => page.getByRole('button', { name: 'Suivant' }).click();
+
+/** Dernières étapes : première saisie (date du jour), vérification, enregistrement. */
+export async function terminerDepense(page: Page): Promise<void> {
+    await suivant(page);
+    await suivant(page);
+    await page.getByRole('button', { name: 'Enregistrer la dépense' }).click();
+}

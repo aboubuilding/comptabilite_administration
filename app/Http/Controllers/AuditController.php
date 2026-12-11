@@ -38,7 +38,7 @@ class AuditController extends Controller
     public function parcours(Request $request)
     {
         $q = trim((string) $request->query('q'));
-        $operations = M\Operation::with(['ptba', 'source'])
+        $operations = M\Operation::with(['ptba', 'source', 'sourcesUtilisees'])
             ->when($q !== '', function ($r) use ($q) {
                 $transactions = M\Evenement::where('reference_transaction', 'like', "%$q%")->select('operation_id');
                 $r->where(fn ($r) => $r->where('reference', 'like', "%$q%")->orWhere('objet', 'like', "%$q%")->orWhere('beneficiaire', 'like', "%$q%")->orWhereIn('id', $transactions));

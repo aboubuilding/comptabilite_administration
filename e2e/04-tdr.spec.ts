@@ -1,4 +1,4 @@
-import { action, choisirOption, expect, joindre, ouvrir, profil, succes, test } from './outils';
+import { action, choisirOption, expect, imputer, joindre, ouvrir, profil, suivant, succes, terminerDepense, test } from './outils';
 
 test('TDR : créé depuis une activité, décaissé sans le dépasser, avec ses barres d\'avancement', async ({ browser }) => {
     const page = await profil(browser, 'comptable@demo.test');
@@ -25,17 +25,17 @@ test('TDR : créé depuis une activité, décaissé sans le dépasser, avec ses 
     const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'PDF', exact: true }).click()]);
     expect(pdf.suggestedFilename()).toBe(`${reference}.pdf`);
 
-    // La dépense s'ouvre sur la seule ligne de l'activité du TDR (une par source).
+    // La dépense s'ouvre sur la seule activité du TDR, déjà cochée, avec le TDR choisi.
     await page.goto(urlTdr);
     await page.getByRole('link', { name: 'Nouvelle dépense sur ce TDR' }).click();
-    const lignes = await page.getByLabel('Ligne budgétaire et source de financement').locator('option').allInnerTexts();
-    expect(lignes.filter((l) => l.includes('A1.1')).length).toBeGreaterThan(0);
-    expect(lignes.filter((l) => /A1\.2|A2\./.test(l))).toEqual([]);
-    await choisirOption(page, 'Ligne budgétaire et source de financement', /A1\.1 .* — ETAT /);
+    await expect(page.getByTestId('activite-A1.1')).toBeChecked();
+    await expect(page.getByTestId('activites').locator('tbody tr')).toHaveCount(1);
+    await imputer(page, 'A1.1', { ETAT: '1 200 000' });
+    await suivant(page);
+    await expect(page.getByLabel('TDR', { exact: true }).locator('option:checked')).toContainText(reference);
     await page.getByLabel('Objet').fill('Location de salle E2E');
     await choisirOption(page, 'Fournisseur', /Bureautique/);
-    await page.getByLabel('Montant *', { exact: true }).fill('1 200 000');
-    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await terminerDepense(page);
     // Seul le décaissement est plafonné par le TDR : l'ordonnancement et l'engagement le dépassent sans effet sur les crédits.
     await expect(page.locator('h1')).toContainText('Dépense DEP-');
     const urlDepense = page.url().split('?')[0];

@@ -50,7 +50,7 @@
             <tbody>
             @forelse ($depenses as $e)
                 <tr><td><a href="{{ route('depenses.show', $e) }}">{{ $e->reference }}</a></td><td>{{ $e->objet }}<div class="small text-muted">{{ $e->beneficiaire }}</div></td>
-                    <td class="small">{{ $e->ligne->code }} · {{ $e->source->code }}</td><td class="montant">@nombre($montants[$e->id]['engage'])</td><td class="montant">@nombre($montants[$e->id]['mandate'])</td><td class="montant">@nombre($montants[$e->id]['paye'])</td></tr>
+                    <td class="small">{{ $e->ligne->code }} · {{ $e->codesSources() }}</td><td class="montant">@nombre($montants[$e->id]['engage'])</td><td class="montant">@nombre($montants[$e->id]['mandate'])</td><td class="montant">@nombre($montants[$e->id]['paye'])</td></tr>
             @empty
                 <tr><td colspan="6" class="text-muted">Aucune dépense rattachée.</td></tr>
             @endforelse

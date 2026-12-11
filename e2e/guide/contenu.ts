@@ -1,10 +1,25 @@
 /** Contenu du guide de l'administrateur : textes et écrans à capturer (voir guide.spec.ts). */
 
+import type { Page } from '@playwright/test';
+import { imputer, suivant } from '../outils';
+
+/** Avance dans l'assistant de saisie jusqu'à l'étape demandée, avec un exemple sur les données DÉMO. */
+async function remplirAssistant(p: Page, etape: number): Promise<void> {
+    await imputer(p, 'A1.1', { BM: '300 000', ETAT: '200 000' });
+    if (etape > 1) {
+        await suivant(p);
+        await p.getByLabel('Objet').fill('Atelier de formation des cadres');
+    }
+    for (let i = 2; i < etape; i++) await suivant(p);
+}
+
 export type Etape = {
     legende: string;
     url: string;
     /** Ouvre le premier lien de la page dont le texte correspond. */
     premierLien?: RegExp;
+    /** Manipulations à faire avant la capture (assistant en étapes, par exemple). */
+    faire?: (p: Page) => Promise<void>;
     /** Clique le premier bouton dont le nom correspond (ouvre une fenêtre, un menu). */
     clic?: string;
     /** Ouvre un groupe du menu principal. */
@@ -92,7 +107,7 @@ export const CHAPITRES: Chapitre[] = [
     {
         titre: 'Paramétrer les circuits de la dépense',
         intro: 'Un <b>circuit</b> fixe les phases successives d\'une dépense jusqu\'au décaissement. Chaque organisation en reçoit trois : « Circuit par défaut » (Ordonnancement → Engagement → Décaissement), « Circuit des dépenses hors PIP » et un « Circuit historique » inactif. Une dépense garde le circuit qui était actif à son lancement.',
-        etapes: ['<b>Exécution → Circuits de la dépense</b> : ouvrez le circuit à modifier.', 'Une version publiée ne se modifie plus : cliquez « Nouvelle version » (brouillon copié).', 'Ajoutez, modifiez, montez, descendez ou retirez des phases.', 'Par phase : cochez <b>validation nécessaire</b> si un autre utilisateur doit valider, et listez les <b>pièces exigées</b>.', '« Publier » : l\'ancienne version est retirée ; « Rendre actif » désactive l\'ancien circuit de la même portée.'],
+        etapes: ['<b>Exécution → Circuits de la dépense</b> : ouvrez le circuit à modifier ; sa version s\'affiche en organigramme.', 'Une version publiée ne se modifie plus : cliquez « Nouvelle version » (brouillon copié).', 'Ajoutez, modifiez, montez, descendez ou retirez des phases.', 'Par phase : cochez <b>validation nécessaire</b> si un autre utilisateur doit valider, et listez les <b>pièces exigées</b>.', '« Publier » : l\'ancienne version est retirée ; « Rendre actif » désactive l\'ancien circuit de la même portée.'],
         conseil: 'Contraintes : « Engagement » et « Ordonnancement » au plus une fois ; « Décaissement » exactement une fois et en dernier ; les phases « Autre » (visa, contrôle) se répètent. La validation est décochée par défaut : sans elle, une saisie compte dès son enregistrement.',
         captures: [
             { legende: 'Liste des circuits et de leurs versions', url: '/circuits' },
@@ -102,12 +117,15 @@ export const CHAPITRES: Chapitre[] = [
     {
         titre: 'Saisir et suivre une dépense',
         intro: 'Menu <b>Exécution → Dépenses</b>. Une dépense suit les phases de son circuit. <b>Seul le décaissement consomme les crédits</b> ; les autres phases n\'en réservent aucun. Chaque saisie est contrôlée : une phase ne dépasse jamais la phase précédente validée, les crédits disponibles, le plafond du TDR ou du marché, la date (pas dans le futur, dans l\'exercice) et les pièces exigées.',
-        etapes: ['<b>Nouvelle dépense</b> : ligne et source, objet, fournisseur ou bénéficiaire, TDR ou marché éventuel, puis la première saisie (montant, date, pièces).', 'Sur la fiche, le tableau « Phases du circuit » donne, pour chaque phase, le validé, l\'en-attente et le reste saisissable ; « Saisir » ouvre la saisie suivante.', 'Pour une devise étrangère, indiquez le montant dans la devise et le taux : la contre-valeur en FCFA est recalculée par le serveur.', '<b>Corriger</b> une saisie validée : rectification ou annulation, avec un motif d\'au moins 5 caractères ; elle ne s\'efface jamais.'],
+        etapes: ['<b>Nouvelle dépense</b>, étape 1 : choisissez le <b>PTBA</b> puis l\'<b>activité</b> (son disponible est affiché), et saisissez le montant pris sur chaque <b>source de financement</b> ; un montant au-delà du disponible est signalé.', 'Étape 2 : l\'objet ; le fournisseur ou bénéficiaire, le TDR ou le marché sont facultatifs. L\'inscription au PIP suit le PTBA : elle n\'est pas demandée.', 'Étapes 3 et 4 : la première phase du circuit (date, pièces, obligatoires si le circuit les exige), puis la vérification et « Enregistrer la dépense ».', 'Sur la fiche, l\'<b>organigramme</b> montre l\'avancement ; un clic sur une phase ouvre sa saisie, répartie source par source. Le tableau « Financement par source » donne le validé et le disponible.', 'Pour une devise étrangère, indiquez le montant dans la devise et le taux : la contre-valeur en FCFA est recalculée par le serveur.', '<b>Corriger</b> une saisie validée : rectification ou annulation, avec un motif d\'au moins 5 caractères ; elle ne s\'efface jamais.'],
         conseil: 'Aucune saisie de dépense n\'est supprimée physiquement. Pour défaire une chaîne, annulez d\'abord le décaissement, puis l\'ordonnancement, puis l\'engagement.',
         captures: [
             { legende: 'Liste des dépenses et leurs filtres', url: '/depenses' },
-            { legende: 'Nouvelle dépense', url: '/depenses/creer' },
-            { legende: 'Fiche d\'une dépense : phases du circuit, saisies, pièces', url: '/depenses', premierLien: /DEP-/ },
+            { legende: 'Étape 1 — le PTBA, l\'activité et le montant pris sur chaque source', url: '/depenses/creer', faire: (p) => remplirAssistant(p, 1) },
+            { legende: 'Étape 2 — l\'objet et les informations facultatives', url: '/depenses/creer', faire: (p) => remplirAssistant(p, 2) },
+            { legende: 'Étape 3 — la première saisie du circuit', url: '/depenses/creer', faire: (p) => remplirAssistant(p, 3) },
+            { legende: 'Étape 4 — la vérification avant l\'enregistrement', url: '/depenses/creer', faire: (p) => remplirAssistant(p, 4) },
+            { legende: 'Fiche d\'une dépense : organigramme du circuit, financement par source, saisies, pièces', url: '/depenses', premierLien: /DEP-/ },
             { legende: 'Parcours d\'une dépense (audit) : de l\'engagement au paiement', url: '/audit/parcours' },
         ],
     },

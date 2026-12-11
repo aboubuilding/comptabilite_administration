@@ -1,23 +1,24 @@
-import { choisirOption, expect, ouvrir, profil, succes, test } from './outils';
+import { choisirOption, expect, imputer, ouvrir, profil, suivant, succes, terminerDepense, test } from './outils';
 
 test('dépense en euro : taux prérempli, contre-valeur affichée puis enregistrée en FCFA', async ({ browser }) => {
     const page = await profil(browser, 'comptable@demo.test');
     await page.goto('/depenses/creer');
-    await choisirOption(page, 'Ligne budgétaire et source de financement', /PTBA-DPSE-2026 · A1\.1 .* — ETAT /);
-    await page.getByLabel('Objet').fill('Mission d\'expertise E2E');
-    await page.getByLabel('Ou autre bénéficiaire').fill('Expert international');
+    await imputer(page, 'A1.1', {});
 
-    // En FCFA, ni taux ni contre-valeur.
+    // En FCFA, pas de taux.
     const taux = page.getByLabel('Taux de change (FCFA pour 1 unité)');
     await expect(taux).toBeHidden();
-    await choisirOption(page, 'Devise', /^EUR/);
+    await choisirOption(page, 'Devise des montants', /^EUR/);
     await expect(taux).toHaveValue('655,957');
-    await page.getByLabel('Montant *', { exact: true }).fill('1 000');
-    await expect(page.locator('[data-contre-valeur] output')).toHaveText('655 957 FCFA');
+    await page.getByTestId('part-A1.1-ETAT').fill('1 000');
+    await expect(page.getByTestId('total-pris')).toHaveText('655 957 FCFA');
     await taux.fill('656');
-    await expect(page.locator('[data-contre-valeur] output')).toHaveText('656 000 FCFA');
+    await expect(page.getByTestId('total-pris')).toHaveText('656 000 FCFA');
     await taux.fill('655,957');
-    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await suivant(page);
+    await page.getByLabel('Objet').fill('Mission d\'expertise E2E');
+    await page.getByLabel('Ou autre bénéficiaire').fill('Expert international');
+    await terminerDepense(page);
 
     await expect(page.locator('h1')).toContainText('Dépense DEP-');
     await expect(page.getByTestId('phase-1')).toContainText('655 957');

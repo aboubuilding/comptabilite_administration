@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models as M;
 use App\Services\Execution\DepenseService;
+use App\Support\Argent;
 use App\Support\RegleMetier;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
@@ -18,9 +19,18 @@ class ValidationController extends Controller
     {
         $u = $request->user();
         $directions = $u->directionsPour('depenses.valider');
-        $attente = M\Evenement::with(['operation', 'phase', 'saisisseur'])->where('statut', 'en_attente')
+        $attente = M\Evenement::with(['operation', 'phase', 'saisisseur', 'source', 'devise'])->where('statut', 'en_attente')
             ->whereIn('operation_id', M\Operation::query()->when($directions !== null, fn ($q) => $q->whereIn('direction_id', $directions ?: [0]))->select('id'))
             ->oldest('id')->get();
+        // Une saisie répartie entre plusieurs sources forme une seule ligne à décider.
+        $attente = $attente->groupBy(fn ($e) => $e->groupe ?? 'e'.$e->id)->map(function ($membres) {
+            $premier = $membres->sortBy('rang')->first();
+            $premier->total = Argent::somme($membres->pluck('montant'));
+            $premier->total_devise = Argent::somme($membres->pluck('montant_devise'));
+            $premier->codes = $membres->pluck('source.code')->sort()->implode(', ');
+
+            return $premier;
+        })->values();
 
         return view('validations.index', [
             'aValider' => $attente->where('saisi_par', '!=', $u->id)->values(),

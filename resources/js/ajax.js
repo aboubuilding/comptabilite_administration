@@ -38,7 +38,7 @@ function alerte($form, message, details = []) {
 
 function afficherErreurs($form, erreurs) {
     Object.entries(erreurs).forEach(([cle, messages]) => {
-        const $champ = $form.find(`[name="${nomDuChamp(cle)}"], [name="${nomDuChamp(cle)}[]"]`).not('[type=hidden]').first();
+        const $champ = $form.find(`[name="${nomDuChamp(cle)}"], [name="${nomDuChamp(cle)}[]"]`).not('[type=hidden], :disabled').first();
         if (!$champ.length) return;
         $champ.addClass('is-invalid');
         const $erreur = $('<div class="invalid-feedback d-block" data-ajax-erreur></div>').text(messages[0]);
@@ -60,6 +60,7 @@ export function activerAjax() {
     $(document).on('submit', 'form[data-ajax]', function (e) {
         if (e.isDefaultPrevented()) return; // confirmation refusée ou formulaire déjà envoyé
         e.preventDefault();
+        const formulaire = this;
         const $form = $(this);
         nettoyer($form);
 
@@ -88,6 +89,8 @@ export function activerAjax() {
                     alerte($form, 'Erreur inattendue. Réessayez ou contactez l\'administrateur.');
                 }
                 liberer($form);
+                // Un assistant en étapes affiche alors l'étape à corriger.
+                formulaire.dispatchEvent(new CustomEvent('ajax:erreurs'));
             });
     });
 }

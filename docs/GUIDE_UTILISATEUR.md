@@ -160,16 +160,26 @@ Rattacher une dépense à un TDR ou à un marché est facultatif ; jamais les de
 Menu **Exécution → Dépenses**. Une dépense suit les phases du circuit actif au moment de son lancement (par défaut :
 Ordonnancement → Engagement → Décaissement) ; elle garde ce circuit même s'il change ensuite.
 
-1. **Nouvelle dépense** : ligne et source, objet, bénéficiaire, TDR ou marché éventuel, puis la première saisie
-   (montant, date, pièces). La fiche de la dépense s'ouvre.
-2. Sur la fiche, le tableau **Phases du circuit** montre pour chaque phase le validé, l'en-attente et le reste
-   saisissable ; le bouton **Saisir** ouvre la saisie de la phase. Plusieurs saisies par phase sont possibles
-   (paiements partiels, par exemple).
+1. **Nouvelle dépense** (du PTBA) : un assistant en quatre étapes.
+   - **Imputation** : le PTBA, puis l'activité (budget et disponible affichés). Un tableau par source montre
+     l'affecté, le décaissé, l'en-attente, l'engagé non décaissé (information) et le disponible : saisissez le
+     **montant pris sur chaque source**.
+   - **Objet** et, facultativement, fournisseur ou bénéficiaire (sinon « Non précisé »), TDR ou marché de l'activité.
+     L'inscription au PIP suit l'activité ou le projet du PTBA : elle n'est pas demandée.
+   - **Première phase** du circuit : date, informations propres à la phase, pièces (obligatoires si le circuit les exige).
+   - **Vérification**, puis « Enregistrer la dépense ». La fiche s'ouvre.
+2. Sur la fiche, l'**organigramme** montre l'avancement du circuit (un clic sur une phase ouverte lance sa saisie),
+   le tableau **Financement par source** le validé et le disponible de chaque source, et le tableau **Phases du
+   circuit** le validé, l'en-attente et le reste saisissable. Plusieurs saisies par phase sont possibles.
+
+Une dépense financée par plusieurs sources reste **une seule dépense** (une référence, un circuit). Chaque saisie se
+répartit par source ; elle se valide, se rejette, se modifie ou se retire d'un bloc, et se rectifie ou s'annule source
+par source. Les pièces et la référence de transaction sont communes à la saisie.
 
 | Contrôle bloquant | Quand |
 |---|---|
-| Une phase ne dépasse jamais le montant validé de la phase précédente de la même dépense | à chaque saisie |
-| Crédits disponibles (crédits − décaissé, décaissements en attente compris) | première saisie et décaissement |
+| Une phase ne dépasse jamais le montant validé de la phase précédente de la même dépense, source par source | à chaque saisie |
+| Crédits disponibles de chaque source (crédits − décaissé, décaissements en attente compris) | première saisie et décaissement |
 | Plafond du TDR, du marché et de ses avenants | décaissement |
 | Date : pas dans le futur, dans l'exercice, pas avant la phase précédente | à chaque saisie |
 | Référence de transaction unique par compte (sauf espèces) | décaissement |

@@ -20,7 +20,10 @@ class EvenementRequest extends FormRequest
     public static function reglesSaisie(): array
     {
         return [
-            'montant' => ['required', 'string', 'max:30'],
+            // Un montant seul, ou un montant par source de financement (dépense ventilée).
+            'montant' => ['required_without:montants', 'nullable', 'string', 'max:30'],
+            'montants' => ['nullable', 'array', 'max:50'],
+            'montants.*' => ['nullable', 'string', 'max:30'],
             'date_evenement' => ['required', 'date'],
             'devise_id' => ['nullable', Regles::existe('devises')],
             'taux' => ['nullable', 'string', 'max:20'],
@@ -39,7 +42,7 @@ class EvenementRequest extends FormRequest
     public static function libelles(): array
     {
         return ['date_evenement' => 'date', 'devise_id' => 'devise', 'taux' => 'taux de change', 'compte_tresorerie_id' => 'compte de trésorerie', 'mode_paiement' => 'mode de paiement',
-            'reference_transaction' => 'référence de la transaction', 'service_fait_le' => 'date du service fait', 'pieces.*' => 'pièce'];
+            'reference_transaction' => 'référence de la transaction', 'service_fait_le' => 'date du service fait', 'pieces.*' => 'pièce', 'montants.*' => 'montant'];
     }
 
     public function rules(): array

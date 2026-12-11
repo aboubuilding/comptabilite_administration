@@ -281,6 +281,17 @@ class EtatsService
     }
 
     /** Dépenses visibles selon les filtres de situation (mêmes critères que les indicateurs). */
+    /** Sources retenues par les filtres « source » et « bailleur » ; null sans filtre. */
+    private function sourcesFiltrees(array $f): ?array
+    {
+        if (empty($f['source_id']) && empty($f['bailleur_id'])) {
+            return null;
+        }
+
+        return M\SourceFinancement::query()->when($f['source_id'] ?? null, fn ($q, $v) => $q->whereKey($v))
+            ->when($f['bailleur_id'] ?? null, fn ($q, $v) => $q->where('bailleur_id', $v))->pluck('id')->all();
+    }
+
     private function requeteDepenses(array $f)
     {
         return M\Operation::query()
@@ -288,8 +299,7 @@ class EtatsService
             ->when($f['direction_id'] ?? null, fn ($q, $v) => $q->where('direction_id', $v))
             ->when(isset($f['directions']), fn ($q) => $q->whereIn('direction_id', $f['directions'] ?: [0]))
             ->when($f['ptba_id'] ?? null, fn ($q, $v) => $q->where('ptba_id', $v))
-            ->when($f['source_id'] ?? null, fn ($q, $v) => $q->where('source_id', $v))
-            ->when($f['bailleur_id'] ?? null, fn ($q, $v) => $q->whereIn('source_id', M\SourceFinancement::where('bailleur_id', $v)->pluck('id')))
+            ->when($this->sourcesFiltrees($f) !== null, fn ($q) => $q->whereIn('id', M\Evenement::whereIn('source_id', $this->sourcesFiltrees($f))->select('operation_id')))
             ->when($f['rattachement'] ?? null, fn ($q, $v) => $q->where('rattachement', $v))
             ->when($f['pip'] ?? null, fn ($q, $v) => $q->where('inscrit_pip', $v === 'oui'));
     }
@@ -301,14 +311,15 @@ class EtatsService
     private function saisies(string $titre, string $sousTitre, array $f, string $type): Etat
     {
         $liste = M\Evenement::whereIn('operation_id', $this->requeteDepenses($f)->select('id'))->where('type_phase', $type)
+            ->when($this->sourcesFiltrees($f) !== null, fn ($q) => $q->whereIn('source_id', $this->sourcesFiltrees($f)))
             ->when($f['date_du'] ?? null, fn ($q, $d) => $q->whereDate('date_evenement', '>=', $d))
             ->when($f['date_au'] ?? null, fn ($q, $d) => $q->whereDate('date_evenement', '<=', $d))
-            ->with(['operation.source', 'operation.ptba', 'operation.categorie', 'operation.ligne', 'compte'])->orderBy('date_evenement')->orderBy('id')->get();
+            ->with(['source', 'operation.ptba', 'operation.categorie', 'operation.ligne', 'compte'])->orderBy('date_evenement')->orderBy('id')->get();
         $paiement = $type === 'decaissement';
         $colonnes = array_merge([['Dépense', 'texte'], ['N°', 'texte'], ['Nature', 'texte'], ['Date', 'texte'], ['PTBA / catégorie', 'texte'], ['Ligne', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte']],
             $paiement ? [['Mode', 'texte'], ['Transaction', 'texte']] : [['Objet', 'texte']], [['Montant', 'montant'], ['Statut', 'texte']]);
         $lignes = $liste->map(fn ($e) => array_merge([$e->operation->reference, (string) $e->id, M\Evenement::NATURES[$e->nature], $e->date_evenement->format('d/m/Y'),
-            $e->operation->ptba?->code ?? $e->operation->categorie?->libelle, $e->operation->ligne->code, $e->operation->source->code, $e->operation->beneficiaire],
+            $e->operation->ptba?->code ?? $e->operation->categorie?->libelle, $e->operation->ligne->code, $e->source->code, $e->operation->beneficiaire],
             $paiement ? [M\Evenement::MODES_PAIEMENT[$e->mode_paiement] ?? '', $e->reference_transaction] : [$e->operation->objet],
             [$e->montant, M\Evenement::STATUTS[$e->statut]]))->all();
         $vides = array_fill(0, count($colonnes) - 3, '');
@@ -320,14 +331,14 @@ class EtatsService
     /** Dépenses et leurs montants validés par phase. */
     private function depenses(string $titre, string $sousTitre, array $f): Etat
     {
-        $liste = $this->requeteDepenses($f)->with(['source', 'ligne', 'ptba', 'categorie'])->orderBy('reference')->get();
-        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all());
+        $liste = $this->requeteDepenses($f)->with(['source', 'sourcesUtilisees', 'ligne', 'ptba', 'categorie'])->orderBy('reference')->get();
+        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all(), $this->sourcesFiltrees($f));
         $total = fn ($c) => Argent::somme(array_column($m, $c));
 
         return new Etat($titre, $sousTitre, [
             ['Référence', 'texte'], ['PTBA / catégorie', 'texte'], ['Ligne', 'texte'], ['Source', 'texte'], ['Bénéficiaire', 'texte'], ['Objet', 'texte'], ['PIP', 'texte'],
             ['Engagé', 'montant'], ['Ordonnancé', 'montant'], ['Décaissé', 'montant'],
-        ], $liste->map(fn ($e) => [$e->reference, $e->ptba?->code ?? $e->categorie?->libelle, $e->ligne->code, $e->source->code, $e->beneficiaire, $e->objet, $e->inscrit_pip ? 'Oui' : 'Non',
+        ], $liste->map(fn ($e) => [$e->reference, $e->ptba?->code ?? $e->categorie?->libelle, $e->ligne->code, $e->codesSources(), $e->beneficiaire, $e->objet, $e->inscrit_pip ? 'Oui' : 'Non',
             $m[$e->id]['engage'], $m[$e->id]['mandate'], $m[$e->id]['paye']])->all(),
             ['TOTAL', '', '', '', '', '', '', $total('engage'), $total('mandate'), $total('paye')]);
     }
@@ -340,9 +351,10 @@ class EtatsService
     {
         $lignes = [];
         $totaux = ['0', '0', '0', '0'];
-        $liste = $this->requeteDepenses($f)->with(['source', 'ptba', 'exercice'])->orderBy('reference')->get();
-        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all());
+        $liste = $this->requeteDepenses($f)->with(['source', 'sourcesUtilisees', 'ptba', 'exercice'])->orderBy('reference')->get();
+        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all(), $this->sourcesFiltrees($f));
         $premieres = M\Evenement::whereIn('operation_id', $liste->pluck('id')->all() ?: [0])->where('statut', 'valide')
+            ->when($this->sourcesFiltrees($f) !== null, fn ($q) => $q->whereIn('source_id', $this->sourcesFiltrees($f)))
             ->whereRaw('evenements.ordre_phase = (SELECT MIN(cp.ordre) FROM circuit_phases cp JOIN operations o ON o.circuit_version_id = cp.circuit_version_id WHERE o.id = evenements.operation_id)')
             ->toBase()->groupBy('operation_id')->selectRaw('operation_id, SUM(montant) as total')->pluck('total', 'operation_id');
         foreach ($liste as $e) {
@@ -352,7 +364,7 @@ class EtatsService
                 continue;
             }
             $valeurs = [$lance, $m[$e->id]['mandate'], $m[$e->id]['paye'], $reste];
-            $lignes[] = array_merge([$e->reference, $e->exercice->annee, $e->ptba?->code ?? 'Hors PTBA', $e->source->code, $e->beneficiaire], $valeurs);
+            $lignes[] = array_merge([$e->reference, $e->exercice->annee, $e->ptba?->code ?? 'Hors PTBA', $e->codesSources(), $e->beneficiaire], $valeurs);
             foreach ($valeurs as $i => $v) {
                 $totaux[$i] = Argent::plus($totaux[$i], $v);
             }
@@ -369,6 +381,7 @@ class EtatsService
     private function devises(string $titre, string $sousTitre, array $f): Etat
     {
         $liste = M\Evenement::whereIn('operation_id', $this->requeteDepenses($f)->select('id'))->where('statut', 'valide')
+            ->when($this->sourcesFiltrees($f) !== null, fn ($q) => $q->whereIn('source_id', $this->sourcesFiltrees($f)))
             ->when($f['date_du'] ?? null, fn ($q, $d) => $q->whereDate('date_evenement', '>=', $d))
             ->when($f['date_au'] ?? null, fn ($q, $d) => $q->whereDate('date_evenement', '<=', $d))
             ->whereHas('devise', fn ($q) => $q->where('code', '<>', M\Devise::REFERENCE))->with('devise')->get();
@@ -388,6 +401,7 @@ class EtatsService
     private function enAttente(string $titre, string $sousTitre, array $f): Etat
     {
         $liste = M\Evenement::whereIn('operation_id', $this->requeteDepenses($f)->select('id'))->where('statut', 'en_attente')
+            ->when($this->sourcesFiltrees($f) !== null, fn ($q) => $q->whereIn('source_id', $this->sourcesFiltrees($f)))
             ->with(['operation', 'phase', 'saisisseur', 'devise'])->oldest('id')->get();
         $rows = $liste->map(fn ($e) => [$e->operation->reference, $e->phase?->libelle, M\Evenement::NATURES[$e->nature], $e->saisisseur?->name, $e->date_evenement->format('d/m/Y'),
             (int) $e->created_at->diffInDays(now()), $e->devise && $e->devise->code !== M\Devise::REFERENCE ? Argent::formatDevise($e->montant_devise, $e->devise->code) : '', $e->montant]);
@@ -403,7 +417,7 @@ class EtatsService
     private function pipRubriques(string $titre, string $sousTitre, array $f): Etat
     {
         $liste = $this->requeteDepenses($f)->get();
-        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all());
+        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all(), $this->sourcesFiltrees($f));
         $rubriques = M\RubriquePip::pluck('libelle', 'id');
         $groupes = $liste->groupBy(fn ($o) => $o->inscrit_pip ? 'P'.($o->rubrique_pip_id ?? 0) : 'H');
         $rows = $groupes->map(function ($g, $cle) use ($m, $rubriques) {
@@ -425,7 +439,7 @@ class EtatsService
     private function tiers(string $titre, string $sousTitre, array $f): Etat
     {
         $liste = $this->requeteDepenses($f)->get();
-        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all());
+        $m = app(CreditRepositoryInterface::class)->parOperation($liste->pluck('id')->all(), $this->sourcesFiltrees($f));
         $groupes = $liste->groupBy(fn ($o) => $o->fournisseur_id ? 'F'.$o->fournisseur_id : ($o->beneficiaire_id ? 'B'.$o->beneficiaire_id : 'L'.mb_strtolower(trim($o->beneficiaire))));
         $rows = $groupes->map(function ($g) use ($m) {
             $o = $g->first();

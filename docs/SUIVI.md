@@ -460,3 +460,15 @@ Elles remplacent les points contraires du cahier des charges et de `CONCEPTION.m
 - Guides du comptable et du directeur ajoutés, celui de l'administrateur régénéré ; menu « Aide », accès par permission
   (`engagements.saisir`, `audit.consulter`, `organisation.gerer`) ; route `/guides/{profil}`.
 - À régénérer après la refonte de la saisie des dépenses.
+
+## Refonte de la saisie des dépenses du PTBA (demande du 2026-12-11, branche `depense-ventilee`)
+- Décisions de l'utilisateur : **une dépense ventilée** entre plusieurs sources ; disponible = crédits − **décaissé**
+  seulement (l'engagé non décaissé est affiché sans bloquer) ; circuit dessiné avec **OrgChart (jQuery)** partout.
+- Assistant en quatre étapes (PTBA et activité, montants par source ; objet et informations facultatives ; première
+  phase ; vérification). Plus de saisie PIP : elle suit l'activité ou le projet du PTBA.
+- Base : `evenements.source_id`, `groupe`, `rang` (migration additive, source reprise de chaque dépense existante).
+  `operations.source_id` n'est plus que la première source : les montants se lisent sur les événements.
+- Changement de règle à confirmer : le bénéficiaire devient **facultatif** pour une dépense du PTBA (« Non précisé ») ;
+  il reste obligatoire hors PTBA, dont le formulaire est inchangé.
+- Paquet `orgchart` 5.0.0, épinglé : dernière version en plugin jQuery (les suivantes ne le sont plus). Sa dépendance
+  `jspdf` (export non utilisé) est forcée en 4.x (`overrides`) pour écarter les failles de la 2.x.

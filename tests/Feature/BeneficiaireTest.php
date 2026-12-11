@@ -49,9 +49,9 @@ it('lance une dépense au nom d\'un bénéficiaire enregistré, dont le nom est 
     expect($op->fresh()->beneficiaire)->toBe('Association des femmes')->and($op->fresh()->objet)->toBe('Nouvel objet');
 });
 
-it('refuse les tiers incohérents : deux à la fois, inactif, ou aucun', function () {
+it('refuse les tiers incohérents : deux à la fois ou inactif ; sans tiers, une dépense du PTBA reste « Non précisé »', function () {
     expect(fn () => $this->m->depense($this->ptba, '1000000', ['beneficiaire_id' => $this->benef->id]))->toThrow(RuntimeException::class, 'pas les deux')
-        ->and(fn () => $this->m->depense($this->ptba, '1000000', ['fournisseur_id' => null, 'beneficiaire' => '']))->toThrow(RuntimeException::class, 'Indiquez');
+        ->and($this->m->depense($this->ptba, '1000000', ['fournisseur_id' => null, 'beneficiaire' => ''])->beneficiaire)->toBe('Non précisé');
     $this->benef->update(['actif' => false]);
     expect(fn () => $this->m->depense($this->ptba, '1000000', ['fournisseur_id' => null, 'beneficiaire_id' => $this->benef->id]))->toThrow(RuntimeException::class, 'inactif');
     // Un bénéficiaire d'une autre organisation est introuvable.

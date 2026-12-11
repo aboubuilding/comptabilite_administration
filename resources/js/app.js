@@ -2,6 +2,8 @@ import { Modal } from 'bootstrap';
 import Chart from 'chart.js/auto';
 import { activerAjax } from './ajax';
 import { activerDevises } from './devises';
+import { activerAssistant } from './assistant';
+import { activerOrganigrammes } from './organigramme';
 
 // Aucun script en ligne (politique de sécurité) : tout passe par des attributs data-*.
 
@@ -129,3 +131,5 @@ document.querySelectorAll('[data-bascule]').forEach((bouton) => {
 // Formulaires AJAX (data-ajax) : après le gestionnaire « submit » ci-dessus.
 activerAjax();
 activerDevises();
+activerAssistant();
+activerOrganigrammes();

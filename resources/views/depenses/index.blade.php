@@ -21,7 +21,7 @@
                 @php $m = $montants[$o->id]; @endphp
                 <tr><td><a href="{{ route('depenses.show', $o) }}" class="fw-bold">{{ $o->reference }}</a></td>
                     <td class="small">{{ $o->ptba?->code ?? $o->categorie?->libelle }}<div class="text-muted">{{ $o->ligne->code }}</div></td>
-                    <td>{{ $o->objet }}<div class="small text-muted">{{ $o->beneficiaire }}</div></td><td>{{ $o->source->code }}</td>
+                    <td>{{ $o->objet }}<div class="small text-muted">{{ $o->beneficiaire }}</div></td><td>{{ $o->codesSources() }}</td>
                     <td class="montant">@nombre($m['engage'])</td><td class="montant">@nombre($m['mandate'])</td><td class="montant">@nombre($m['paye'])</td>
                     <td>@if ($attentes[$o->id] ?? false)<span class="badge text-bg-warning">{{ $attentes[$o->id] }} en attente</span>@endif</td></tr>
             @empty

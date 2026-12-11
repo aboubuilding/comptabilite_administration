@@ -35,7 +35,7 @@ class SituationRepository implements SituationRepositoryInterface
         }
 
         foreach (array_keys(self::TYPES) as $mesure) {
-            foreach ($this->operations($mesure, $filtres)->get(array_merge($meta, ['e.source_id', 'e.direction_id as operation_direction', DB::raw('o.montant as montant')])) as $o) {
+            foreach ($this->operations($mesure, $filtres)->get(array_merge($meta, ['o.source_id', 'e.direction_id as operation_direction', DB::raw('o.montant as montant')])) as $o) {
                 $cle = $o->ligne_id.':'.$o->source_id;
                 $positions[$cle] ??= $this->entete($o, $o->operation_direction) + $vide;
                 $positions[$cle][$mesure] = Argent::plus($positions[$cle][$mesure], (string) $o->montant);
@@ -43,7 +43,7 @@ class SituationRepository implements SituationRepositoryInterface
         }
 
         // Décaissements saisis mais pas encore validés : réservés, hors cumul (information).
-        foreach ($this->operations('paye', $filtres, 'en_attente')->get(array_merge($meta, ['e.source_id', 'e.direction_id as operation_direction', DB::raw('o.montant as montant')])) as $o) {
+        foreach ($this->operations('paye', $filtres, 'en_attente')->get(array_merge($meta, ['o.source_id', 'e.direction_id as operation_direction', DB::raw('o.montant as montant')])) as $o) {
             $cle = $o->ligne_id.':'.$o->source_id;
             $positions[$cle] ??= $this->entete($o, $o->operation_direction) + $vide;
             $positions[$cle]['attente'] = Argent::plus($positions[$cle]['attente'], (string) $o->montant);
@@ -84,7 +84,7 @@ class SituationRepository implements SituationRepositoryInterface
             // Inscription au PIP : notion indépendante du rattachement au PTBA.
             ->when(filled($filtres['pip'] ?? null), fn ($q) => $q->where('e.inscrit_pip', $filtres['pip'] === 'oui'));
 
-        return $this->portee($q, $filtres, 'e.source_id', 'e.direction_id');
+        return $this->portee($q, $filtres, 'o.source_id', 'e.direction_id');
     }
 
     /** Crédits en vigueur (alias c, l, p), selon les mêmes critères que la situation. */
@@ -110,7 +110,7 @@ class SituationRepository implements SituationRepositoryInterface
         $page = $q->leftJoin('circuit_phases as cp', 'cp.id', '=', 'o.circuit_phase_id')->leftJoin('devises as d', 'd.id', '=', 'o.devise_id')
             ->orderBy('o.date_evenement')->orderBy('o.id')->paginate($parPage, [
                 'o.id as evenement_id', 'o.operation_id', 'e.reference', 'e.objet', 'e.beneficiaire', 'o.nature', 'o.date_evenement', 'o.montant', 'o.devise_id',
-                'o.montant_devise', 'o.taux', 'o.statut', 'cp.libelle as phase_libelle', 'd.code as devise_code', 'l.code as ligne_code', 'e.source_id',
+                'o.montant_devise', 'o.taux', 'o.statut', 'cp.libelle as phase_libelle', 'd.code as devise_code', 'l.code as ligne_code', 'o.source_id',
             ]);
 
         return ['total' => $total, 'page' => $page];

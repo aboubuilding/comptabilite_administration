@@ -36,7 +36,7 @@ class NotificationsSaisies
 
     private function resume(Evenement $ev, Operation $op): string
     {
-        return ($ev->phase?->libelle ?? 'Saisie').' de '.Argent::format($ev->montant).' sur '.$op->reference;
+        return ($ev->phase?->libelle ?? 'Saisie').' de '.Argent::format(Argent::somme($ev->saisieComplete()->pluck('montant'))).' sur '.$op->reference;
     }
 
     private function donnees(Evenement $ev, Operation $op, string $message): array

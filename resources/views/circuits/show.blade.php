@@ -36,6 +36,15 @@
                 @elseif ($version->statut === 'retiree')Retirée le @date($version->retiree_le) ; les dépenses lancées sous cette version la gardent.
                 @else Brouillon : modifiable jusqu'à sa publication. @endif
             </div>
+            <x-organigramme class="border-bottom" data-testid="organigramme" :etapes="$version->phases->map(fn ($p) => [
+                'titre' => $p->ordre.'. '.$p->libelle, 'className' => 'phase-faite',
+                'lignes' => array_values(array_filter([
+                    CircuitPhase::TYPES[$p->type],
+                    $p->validation_requise ? 'Validation requise' : null,
+                    $p->pieces_requises ? 'Pièces : '.collect($p->pieces_requises)->map(fn ($c) => Pieces::CATEGORIES[$c] ?? $c)->implode(', ') : null,
+                ])),
+                'modale' => $gerer && $version->modifiable() ? 'phase-'.$p->id : null,
+            ])->all()" />
             <table class="table align-middle mb-0" data-testid="phases">
                 <thead><tr><th>Ordre</th><th>Phase</th><th>Type</th><th>Validation</th><th>Pièces exigées</th>@if ($gerer && $version->modifiable())<th class="text-end">Actions</th>@endif</tr></thead>
                 <tbody>

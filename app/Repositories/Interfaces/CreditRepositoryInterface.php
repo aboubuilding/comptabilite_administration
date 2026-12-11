@@ -33,9 +33,9 @@ interface CreditRepositoryInterface
     public function avancement(string $colonne, array $ids): array;
 
     /**
-     * Montants validés de chaque dépense par mesure.
+     * Montants validés de chaque dépense par mesure, éventuellement limités à certaines sources.
      *
      * @return array<int, array{engage: string, mandate: string, paye: string}> par dépense
      */
-    public function parOperation(array $ids): array;
+    public function parOperation(array $ids, ?array $sourceIds = null): array;
 }

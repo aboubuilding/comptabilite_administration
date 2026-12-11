@@ -8,16 +8,9 @@ use Illuminate\Support\Facades\Gate;
 /** Guides illustrés par profil, produits par `npm run guide:pdf` et distribués tels quels. */
 class GuideController extends Controller
 {
-    /** guide => permission qui y donne accès */
-    public const GUIDES = [
-        'administrateur' => 'organisation.gerer',
-        'comptable' => 'engagements.saisir',
-        'directeur' => 'audit.consulter',
-    ];
-
     public function telecharger(string $profil)
     {
-        Gate::authorize(self::GUIDES[$profil]);
+        Gate::authorize(config("guides.$profil"));
         $chemin = base_path("resources/guides/guide-$profil.pdf");
         abort_unless(is_file($chemin), 404, 'Le guide n\'a pas encore été généré (npm run guide:pdf).');
         Journal::tracer('telechargement_guide', null, null, ['document' => "guide-$profil"]);

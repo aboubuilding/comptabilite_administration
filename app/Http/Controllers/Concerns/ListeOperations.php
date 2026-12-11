@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Concerns;
 
+use App\Models\Evenement;
 use App\Support\Droits;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -19,7 +20,7 @@ trait ListeOperations
             ->when($exerciceId, fn ($q, $v) => $q->where('exercice_id', $v))
             ->when($request->query('direction_id'), fn ($q, $v) => $q->where('direction_id', $v))
             ->when($request->query('ptba_id'), fn ($q, $v) => $q->where('ptba_id', $v))
-            ->when($request->query('source_id'), fn ($q, $v) => $q->where('source_id', $v))
+            ->when($request->query('source_id'), fn ($q, $v) => $q->whereIn('id', Evenement::where('source_id', $v)->select('operation_id')))
             ->when(in_array($request->query('rattachement'), ['ptba', 'hors_ptba'], true), fn ($q) => $q->where('rattachement', $request->query('rattachement')))
             ->when(in_array($request->query('pip'), ['oui', 'non'], true), fn ($q) => $q->where('inscrit_pip', $request->query('pip') === 'oui'));
     }

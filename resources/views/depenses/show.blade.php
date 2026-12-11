@@ -6,6 +6,25 @@
     $ecriture = ! \App\Support\Tenancy\Tenant::lectureSeule();
     $dir = $op->direction_id;
     $premiere = $phases->first()['phase'];
+    $ventilee = $parSource->count() > 1;
+    // Étapes de l'organigramme : couleur selon l'avancement, un clic ouvre la saisie de la phase.
+    $etapes = $phases->map(function ($p) use ($premiere, $ecriture, $u, $dir) {
+        $ph = $p['phase'];
+        $ouverte = $ph->id === $premiere->id || Argent::positif($p['saisissable']);
+        $enAttente = ! Argent::egal($p['attente'], 0);
+
+        return [
+            'titre' => $ph->ordre.'. '.$ph->libelle,
+            'classe' => $enAttente ? 'phase-attente' : (Argent::positif($p['valide']) && ($p['saisissable'] === null || ! Argent::positif($p['saisissable'])) ? 'phase-faite' : ($ouverte ? 'phase-ouverte' : 'phase-vide')),
+            'lignes' => array_values(array_filter([
+                'Validé : '.Argent::format($p['valide']),
+                $enAttente ? 'En attente : '.Argent::format($p['attente']) : null,
+                $p['saisissable'] !== null && Argent::positif($p['saisissable']) ? 'Reste à saisir : '.Argent::format($p['saisissable']) : null,
+                $ph->validation_requise ? 'Validation requise' : null,
+            ])),
+            'modale' => $ecriture && $ouverte && $u->peut(DepenseService::permission($ph, 'saisir'), $dir) ? 'saisir-phase-'.$ph->id : null,
+        ];
+    })->map(fn ($e) => $e + ['className' => $e['classe']]);
 @endphp
 <x-layouts.app :titre="'Dépense '.$op->reference" :fil="['Dépenses' => route('depenses.index', $op->rattachement === 'ptba' ? [] : ['rattachement' => 'hors_ptba'])]">
     <x-slot:actions>
@@ -13,12 +32,25 @@
         @can('audit.consulter')<a class="btn btn-sm btn-outline-secondary" href="{{ route('audit.dossier', $op) }}"><i aria-hidden="true" class="bi bi-signpost-split"></i> Parcours complet</a>@endcan
     </x-slot:actions>
 
-    <div class="row g-2 mb-3">
-        @foreach ($phases as $p)
-            <x-kpi :libelle="$p['phase']->libelle" :valeur="Argent::format($p['valide'])" :detail="Argent::positif($p['attente']) || Argent::cmp($p['attente'], 0) < 0 ? 'En attente : '.Argent::format($p['attente']) : null" />
-        @endforeach
-        <x-kpi libelle="Disponible de la ligne" :valeur="Argent::format($disponible)" detail="Crédits − décaissé (en attente compris)" />
-    </div>
+    <x-carte titre="Circuit de la dépense">
+        <x-organigramme :etapes="$etapes->all()" data-testid="organigramme" />
+    </x-carte>
+
+    <x-carte titre="Financement par source" :corps="false">
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0" data-testid="par-source">
+                <thead><tr><th>Source</th>@foreach ($phases as $p)<th class="montant">{{ $p['phase']->libelle }} (validé)</th>@endforeach<th class="montant" title="Crédits − décaissé (en attente compris)">Disponible de la ligne</th></tr></thead>
+                <tbody>
+                @foreach ($parSource as $s)
+                    <tr data-testid="source-{{ $s['source']->code }}"><td><strong>{{ $s['source']->code }}</strong> <span class="small text-muted">{{ $s['source']->libelle }}</span></td>
+                        @foreach ($s['phases'] as $p)<td class="montant">@nombre($p['valide'])@unless (Argent::egal($p['attente'], 0))<div class="small text-muted">en attente : @nombre($p['attente'])</div>@endunless</td>@endforeach
+                        <td class="montant">@nombre($s['disponible'])</td></tr>
+                @endforeach
+                </tbody>
+                @if ($ventilee)<tfoot class="fw-bold"><tr><td>Total</td>@foreach ($phases as $p)<td class="montant">@nombre($p['valide'])</td>@endforeach<td class="montant">@nombre(Argent::somme($parSource->pluck('disponible')))</td></tr></tfoot>@endif
+            </table>
+        </div>
+    </x-carte>
 
     <x-carte titre="Phases du circuit" :corps="false">
         <table class="table table-sm align-middle" data-testid="phases">
@@ -43,7 +75,7 @@
 
     <x-carte titre="Saisies" :corps="false">
         <table class="table table-sm align-middle" data-testid="evenements">
-            <thead><tr><th>N°</th><th>Phase</th><th>Nature</th><th>Date</th><th class="montant">Montant (FCFA)</th><th>Statut</th><th>Saisi par</th><th>Détails</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Phase</th><th>Nature</th><th>Source</th><th>Date</th><th class="montant">Montant (FCFA)</th><th>Statut</th><th>Saisi par</th><th>Détails</th><th></th></tr></thead>
             <tbody>
             @forelse ($evenements as $ev)
                 @php
@@ -54,6 +86,7 @@
                 @endphp
                 <tr data-testid="evenement-{{ $ev->id }}"><td>{{ $ev->id }}</td><td>{{ $ev->phase->libelle }}</td>
                     <td>{{ Evenement::NATURES[$ev->nature] }}@if ($ev->evenement_origine_id) <span class="small text-muted">de n° {{ $ev->evenement_origine_id }}</span>@endif</td>
+                    <td>{{ $ev->source->code }}@if ($ev->groupe && $ev->rang > 0)<div class="small text-muted">saisie avec le n° {{ $evenements->where('groupe', $ev->groupe)->first()->id }}</div>@endif</td>
                     <td>@date($ev->date_evenement)</td><td class="montant">@nombre($ev->montant)
                         @if ($ev->enDevise())<div class="small text-muted" data-testid="devise-{{ $ev->id }}">{{ Argent::formatDevise($ev->montant_devise, $ev->devise->code) }} × {{ Argent::formatCours($ev->taux) }}</div>@endif
                         @if ($ev->nature === 'realisation' && isset($nets[$ev->id]) && ! Argent::egal($nets[$ev->id], $ev->montant))<div class="small text-muted">net : @nombre($nets[$ev->id])</div>@endif</td>
@@ -68,11 +101,11 @@
                         {{ $ev->observations }}
                     </td>
                     <td class="text-end text-nowrap">
-                        @if ($ecriture && $enAttente && ! $auteur && $u->peut('depenses.valider', $dir))
+                        @if ($ecriture && $enAttente && $ev->rang === 0 && ! $auteur && $u->peut('depenses.valider', $dir))
                             <form class="d-inline" method="POST" action="{{ route('evenements.decider', [$ev, 'valider']) }}" data-ajax data-confirm="Valider cette saisie ? Elle comptera dès maintenant.">@csrf<button class="btn btn-sm btn-success" data-testid="valider-{{ $ev->id }}"><i aria-hidden="true" class="bi bi-check2-circle"></i> Valider</button></form>
                             <x-bouton-modale :cible="'rejeter-'.$ev->id" icone="x-octagon" classe="btn btn-sm btn-outline-danger">Rejeter</x-bouton-modale>
                         @endif
-                        @if ($ecriture && $enAttente && $auteur)
+                        @if ($ecriture && $enAttente && $ev->rang === 0 && $auteur)
                             @if ($ev->nature === 'realisation')<x-bouton-modale :cible="'modifier-'.$ev->id" icone="pencil" classe="btn btn-sm btn-outline-secondary">Modifier</x-bouton-modale>@endif
                             <form class="d-inline" method="POST" action="{{ route('evenements.decider', [$ev, 'retirer']) }}" data-ajax data-confirm="Retirer cette saisie ? Elle restera tracée, sans effet.">@csrf<button class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-arrow-counterclockwise"></i> Retirer</button></form>
                         @endif
@@ -82,7 +115,7 @@
                         @endif
                     </td></tr>
             @empty
-                <tr><td colspan="9" class="text-muted">Aucune saisie.</td></tr>
+                <tr><td colspan="10" class="text-muted">Aucune saisie.</td></tr>
             @endforelse
             </tbody>
         </table>
@@ -98,7 +131,7 @@
                     <dt>Exercice</dt><dd>{{ $op->exercice->annee }}</dd>
                     <dt>Rattachement</dt><dd>@if ($op->ptba)<a href="{{ route('ptbas.show', $op->ptba) }}">{{ $op->ptba->code }}</a>@else Hors PTBA — {{ $op->categorie?->libelle }}@endif</dd>
                     @if ($activite)<dt>Activité</dt><dd>{{ $activite->code }} — {{ $activite->libelle }}</dd>@endif
-                    <dt>Ligne budgétaire</dt><dd>{{ $op->ligne->code }} — {{ $op->ligne->libelle }}</dd><dt>Source</dt><dd>{{ $op->source->code }} — {{ $op->source->libelle }}</dd>
+                    <dt>Ligne budgétaire</dt><dd>{{ $op->ligne->code }} — {{ $op->ligne->libelle }}</dd><dt>{{ $ventilee ? 'Sources' : 'Source' }}</dt><dd>{{ $parSource->map(fn ($s) => $s['source']->code.' — '.$s['source']->libelle)->implode(' ; ') }}</dd>
                     <dt>Direction</dt><dd>{{ $op->direction?->libelle }}</dd>
                     <dt>PIP</dt><dd>{{ $op->inscrit_pip ? 'Inscrit — '.($op->rubriquePip?->libelle ?? 'sans rubrique') : 'Hors PIP' }}</dd>
                     @if ($op->tdr)<dt>TDR</dt><dd><a href="{{ route('tdrs.show', $op->tdr) }}">{{ $op->tdr->reference }}</a> — {{ $op->tdr->titre }}</dd>@endif
@@ -109,7 +142,7 @@
             </x-carte>
         </div>
         <div class="col-lg-5">
-            @foreach ($evenements->where('nature', 'realisation') as $ev)
+            @foreach ($evenements->where('nature', 'realisation')->where('rang', 0) as $ev)
                 <x-pieces :objet="$ev" :titre="'Pièces — saisie n° '.$ev->id.' ('.$ev->phase->libelle.')'" :categories="\App\Support\Pieces::CATEGORIES" />
             @endforeach
         </div>
@@ -129,7 +162,11 @@
             @if ($u->peut(DepenseService::permission($ph, 'saisir'), $dir))
                 <x-modale :modale-id="'saisir-phase-'.$ph->id" :titre="'Saisir : '.$ph->libelle" icone="plus-lg" :action="route('depenses.saisir', [$op, $ph])" fichiers ajax :caches="['jeton' => (string) \Illuminate\Support\Str::uuid()]">
                     @if ($ph->validation_requise)<p class="small text-muted col-12 mb-0">Cette phase exige une validation : la saisie comptera une fois validée par un autre utilisateur.</p>@endif
-                    @include('depenses._saisie', ['phase' => $ph])
+                    @include('depenses._saisie', ['phase' => $ph, 'parts' => $ventilee ? $parSource->map(function ($s) use ($ph) {
+                        $reste = $s['phases']->first(fn ($p) => $p['phase']->id === $ph->id)['saisissable'];
+
+                        return ['source' => $s['source'], 'aide' => $reste === null ? 'Disponible : '.Argent::format($s['disponible']) : 'Reste saisissable : '.Argent::format($reste)];
+                    }) : null])
                 </x-modale>
             @endif
         @endforeach
@@ -141,7 +178,8 @@
             @endif
             @if ($ev->statut === 'en_attente' && $ev->saisi_par === $u->id && $ev->nature === 'realisation')
                 <x-modale :modale-id="'modifier-'.$ev->id" titre="Modifier la saisie en attente" icone="pencil" :action="route('evenements.update', $ev)" methode="PUT" fichiers ajax>
-                    @include('depenses._saisie', ['phase' => $ev->phase, 'ev' => $ev])
+                    @include('depenses._saisie', ['phase' => $ev->phase, 'ev' => $ev, 'parts' => $ev->groupe
+                        ? $evenements->where('groupe', $ev->groupe)->map(fn ($m) => ['source' => $m->source, 'montant' => $m->montant_devise]) : null])
                 </x-modale>
             @endif
             @if ($ev->nature === 'realisation' && $ev->statut === 'valide' && $u->peut(DepenseService::permission($ev, 'annuler'), $dir))

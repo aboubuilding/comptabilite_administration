@@ -7,7 +7,7 @@
             @else
                 <li>Dépense hors PTBA — {{ $e->categorie?->libelle }} ({{ $e->direction?->libelle }}, exercice {{ $e->exercice->annee }})</li>
             @endif
-            <li>Ligne {{ $e->ligne->code }} — {{ $e->ligne->libelle }}, source {{ $e->source->code }} · PIP : {{ $e->inscrit_pip ? 'inscrit' : 'hors PIP' }}</li>
+            <li>Ligne {{ $e->ligne->code }} — {{ $e->ligne->libelle }}, source(s) {{ $e->codesSources() }} · PIP : {{ $e->inscrit_pip ? 'inscrit' : 'hors PIP' }}</li>
             @if ($e->marche)<li>Marché {{ $e->marche->reference }} — {{ $e->marche->objet }}</li>@endif
         </ol>
     </x-carte>

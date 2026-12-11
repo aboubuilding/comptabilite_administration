@@ -6,8 +6,9 @@ use App\Contracts\Dossier;
 use App\Support\Audit\Auditable;
 
 /**
- * Dépense : rattachée à une ligne × source, elle suit les phases de la version de circuit figée à son lancement.
- * Ses montants sont ceux de ses événements ; seul le décaissement consomme les crédits.
+ * Dépense : rattachée à une ligne budgétaire, elle suit les phases de la version de circuit figée à son lancement.
+ * Ses montants sont ceux de ses événements, chacun sur sa source ; seul le décaissement consomme les crédits.
+ * « source_id » n'est que la première source au lancement : ne jamais l'utiliser pour des montants.
  */
 class Operation extends Modele implements Dossier
 {
@@ -50,6 +51,19 @@ class Operation extends Modele implements Dossier
     public function source()
     {
         return $this->belongsTo(SourceFinancement::class, 'source_id');
+    }
+
+    /** Sources sur lesquelles la dépense a des montants validés ou en attente. */
+    public function sourcesUtilisees()
+    {
+        return $this->belongsToMany(SourceFinancement::class, 'evenements', 'operation_id', 'source_id')
+            ->wherePivotIn('statut', ['valide', 'en_attente'])->distinct();
+    }
+
+    /** Codes des sources, pour l'affichage. */
+    public function codesSources(): string
+    {
+        return $this->sourcesUtilisees->pluck('code')->sort()->implode(', ') ?: (string) $this->source?->code;
     }
 
     public function activite()

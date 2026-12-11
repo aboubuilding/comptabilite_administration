@@ -39,7 +39,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('organisation')->group(function () {
         Route::get('tableau-de-bord', [C\TableauDeBordController::class, 'index'])->name('tableau-de-bord');
 
-        Route::get('guides/{profil}', [C\GuideController::class, 'telecharger'])->name('guide')->whereIn('profil', array_keys(C\GuideController::GUIDES));
+        Route::get('guides/{profil}', [C\GuideController::class, 'telecharger'])->name('guide')->whereIn('profil', array_keys(config('guides')));
 
         /* Administration */
         Route::prefix('administration')->name('admin.')->group(function () {
@@ -137,6 +137,7 @@ Route::middleware('auth')->group(function () {
             Route::get('depenses', [C\DepenseController::class, 'index'])->name('depenses.index');
             Route::get('depenses/creer', [C\DepenseController::class, 'create'])->name('depenses.create');
             Route::post('depenses', [C\DepenseController::class, 'store'])->name('depenses.store');
+            Route::get('depenses/imputation/{ptba}', [C\DepenseController::class, 'imputation'])->name('depenses.imputation');
             Route::get('depenses/{operation}', [C\DepenseController::class, 'show'])->name('depenses.show');
             Route::put('depenses/{operation}', [C\DepenseController::class, 'update'])->name('depenses.update');
             Route::post('depenses/{operation}/phases/{phase}', [C\DepenseController::class, 'saisir'])->name('depenses.saisir');

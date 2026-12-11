@@ -5,11 +5,17 @@
 const fcfa = new Intl.NumberFormat('fr-FR');
 
 /** « 1 234,5 » → 123450n pour 2 décimales ; null si la saisie n'est pas un nombre positif. */
-function enEntier(saisie, decimales) {
+export function enEntier(saisie, decimales) {
     const s = (saisie || '').replace(/[\s  ]/g, '').replace(',', '.');
     if (!new RegExp(`^\\d{1,16}(\\.\\d{0,${decimales}})?$`).test(s)) return null;
     const [entier, fraction = ''] = s.split('.');
     return BigInt(entier + fraction.padEnd(decimales, '0'));
+}
+
+/** Centimes (BigInt) → « 1 234,50 FCFA ». */
+export function enFcfa(centimes) {
+    const reste = centimes % 100n;
+    return `${fcfa.format(centimes / 100n)}${reste ? ',' + String(reste).padStart(2, '0') : ''} FCFA`;
 }
 
 function contreValeur(form) {
@@ -21,9 +27,7 @@ function contreValeur(form) {
         sortie.textContent = '—';
         return;
     }
-    const centimes = (montant * taux + 500000n) / 1000000n;
-    const reste = centimes % 100n;
-    sortie.textContent = `${fcfa.format(centimes / 100n)}${reste ? ',' + String(reste).padStart(2, '0') : ''} FCFA`;
+    sortie.textContent = enFcfa((montant * taux + 500000n) / 1000000n);
 }
 
 function majDevise(select) {

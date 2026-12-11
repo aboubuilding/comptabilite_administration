@@ -5,6 +5,7 @@
 @import '@fontsource/kumbh-sans/700.css';
 @import '@fontsource/playfair-display/600.css';
 @import '@fontsource/playfair-display/700.css';
+@import 'orgchart/dist/css/jquery.orgchart.min.css';
 
 :root {
     --vert-900: #0b2e20;
@@ -137,3 +138,23 @@ dl.fiche dd { margin: 0; }
     .contenu { padding: .8rem; }
 }
 @media print { .menu, .entete, .no-print { display: none !important; } }
+
+/* Organigramme du circuit : chaîne de phases, colorée selon leur avancement. */
+.organigramme { overflow: auto; text-align: center; }
+.organigramme .orgchart { background: none; min-height: 0; padding: .5rem; }
+.organigramme .orgchart .node { width: 17rem; padding: 0; cursor: default; }
+.organigramme .orgchart .node:hover, .organigramme .orgchart .node.focused { background: none; }
+.organigramme .orgchart .node .edge, .organigramme .orgchart .node .toggleBtn, .organigramme .orgchart .node .parentNodeSymbol,
+.organigramme .orgchart .node > i { display: none; }
+.organigramme .orgchart .node .title { width: 100%; height: auto; padding: .3rem .5rem; white-space: normal; background: var(--vert-700); line-height: 1.3; }
+.organigramme .orgchart .node .content { width: 100%; height: auto; padding: .3rem .5rem; white-space: normal; font-size: .75rem; border-color: var(--vert-700); line-height: 1.5; }
+.organigramme .orgchart .node.cliquable { cursor: pointer; }
+.organigramme .orgchart .node.cliquable:hover, .organigramme .orgchart .node.cliquable:focus-visible { box-shadow: 0 0 0 3px var(--or); border-radius: 4px; }
+.organigramme .orgchart .node.phase-attente .title { background: var(--or); }
+.organigramme .orgchart .node.phase-attente .content { border-color: var(--or); }
+.organigramme .orgchart .node.phase-ouverte .title { background: #2f6f8f; }
+.organigramme .orgchart .node.phase-ouverte .content { border-color: #2f6f8f; }
+.organigramme .orgchart .node.phase-vide .title { background: var(--gris); }
+.organigramme .orgchart .node.phase-vide .content { border-color: var(--gris); }
+.organigramme .orgchart .hierarchy::before { border-color: var(--bordure) !important; }
+.organigramme .orgchart .node::before, .organigramme .orgchart .node::after { background-color: var(--gris) !important; }

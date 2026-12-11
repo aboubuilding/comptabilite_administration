@@ -49,10 +49,13 @@ class CreditRepository implements CreditRepositoryInterface
         if (! $positionIds) {
             return '0.00';
         }
-        $operations = Operation::whereIn('position_credit_id', $positionIds)
-            ->when($saufOperation, fn ($q) => $q->where('id', '!=', $saufOperation))->select('id');
+        // Position = ligne de la dépense × source de l'événement.
+        $requete = Evenement::where('evenements.type_phase', 'decaissement')
+            ->when($saufOperation, fn ($q) => $q->where('evenements.operation_id', '!=', $saufOperation))
+            ->whereExists(fn ($q) => $q->from('positions_credit as p')->join('operations as o', 'o.ligne_budgetaire_id', '=', 'p.ligne_budgetaire_id')
+                ->whereColumn('o.id', 'evenements.operation_id')->whereColumn('p.source_id', 'evenements.source_id')->whereIn('p.id', $positionIds));
 
-        return $this->somme(self::reservant(Evenement::where('type_phase', 'decaissement')->whereIn('operation_id', $operations)));
+        return $this->somme(self::reservant($requete));
     }
 
     public function consommeSur(string $colonne, int $id, ?int $saufOperation = null): string
@@ -97,13 +100,14 @@ class CreditRepository implements CreditRepositoryInterface
         return $resultat;
     }
 
-    public function parOperation(array $ids): array
+    public function parOperation(array $ids, ?array $sourceIds = null): array
     {
         $resultat = array_fill_keys($ids, ['engage' => '0.00', 'mandate' => '0.00', 'paye' => '0.00']);
         if (! $ids) {
             return $resultat;
         }
-        foreach (Evenement::whereIn('operation_id', $ids)->where('statut', 'valide')->whereIn('type_phase', array_keys(self::MESURES))->toBase()
+        foreach (Evenement::whereIn('operation_id', $ids)->where('statut', 'valide')->whereIn('type_phase', array_keys(self::MESURES))
+            ->when($sourceIds !== null, fn ($q) => $q->whereIn('source_id', $sourceIds))->toBase()
             ->groupBy('operation_id', 'type_phase')->selectRaw('operation_id, type_phase, SUM(montant) as total')->get() as $l) {
             $resultat[$l->operation_id][self::MESURES[$l->type_phase]] = Argent::str((string) $l->total);
         }

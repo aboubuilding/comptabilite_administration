@@ -42,6 +42,19 @@ class Evenement extends Modele implements Dossier
         return $this->devise && ! $this->devise->reference;
     }
 
+    public function source()
+    {
+        return $this->belongsTo(SourceFinancement::class, 'source_id');
+    }
+
+    /** Les événements saisis ensemble (un par source), le porteur de la référence et des pièces en tête. */
+    public function saisieComplete()
+    {
+        return $this->groupe
+            ? self::query()->where('operation_id', $this->operation_id)->where('groupe', $this->groupe)->orderBy('rang')
+            : self::query()->whereKey($this->id);
+    }
+
     public function operation()
     {
         return $this->belongsTo(Operation::class);

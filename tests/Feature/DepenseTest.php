@@ -5,7 +5,6 @@ use App\Enums\StatutPtba;
 use App\Models as M;
 use App\Models\JournalAudit;
 use App\Repositories\Interfaces\SituationRepositoryInterface;
-use App\Services\Circuits\CircuitService;
 use App\Services\ControleCredits;
 use App\Services\Execution\DepenseService;
 use App\Services\Execution\MobilisationService;
@@ -16,7 +15,6 @@ use App\Services\Ptba\PtbaService;
 use App\Support\Tenancy\Tenant;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Monde;
 
@@ -47,29 +45,6 @@ function mesures(Monde $m, $ptba): array
         ->first(fn ($l) => $l['ligne_id'] === $m->ligne($ptba)->id && $l['source_id'] === $m->sources['ETAT']->id);
 
     return ['engage' => $l['engage'], 'mandate' => $l['mandate'], 'paye' => $l['paye']];
-}
-
-/** Publie une version du circuit par défaut avec les réglages donnés par type de phase. */
-function reglerCircuit(Monde $m, array $reglages): void
-{
-    $m->activer();
-    $s = app(CircuitService::class);
-    $admin = $m->u['admin'];
-    $v = $s->nouvelleVersion(M\Circuit::where('code', 'DEFAUT')->firstOrFail(), $admin);
-    foreach ($v->phases()->get() as $p) {
-        if (isset($reglages[$p->type])) {
-            $s->modifierPhase($p, ['libelle' => $p->libelle, 'type' => $p->type] + $reglages[$p->type], $admin);
-        }
-    }
-    $s->publier($v->fresh(), $admin);
-}
-
-function fichierPdf(string $nom = 'piece.pdf'): UploadedFile
-{
-    $chemin = tempnam(sys_get_temp_dir(), 'pj');
-    file_put_contents($chemin, "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
-
-    return new UploadedFile($chemin, $nom, 'application/pdf', null, true);
 }
 
 /* ---------- Règle des crédits ---------- */

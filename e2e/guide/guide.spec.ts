@@ -20,6 +20,7 @@ async function aller(p: Page, e: Etape): Promise<void> {
         await p.locator('main a, .container a, .container-fluid a').filter({ hasText: e.premierLien }).first().click();
         await p.waitForLoadState('networkidle');
     }
+    if (e.faire) await e.faire(p);
     if (e.clic) {
         await p.getByRole('button', { name: new RegExp(e.clic) }).first().click();
         await p.waitForTimeout(500);

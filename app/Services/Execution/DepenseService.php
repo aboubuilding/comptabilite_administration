@@ -37,6 +37,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Dépense suivant les phases de son circuit (version figée au lancement).
@@ -49,7 +50,9 @@ use Illuminate\Support\Facades\DB;
  *  - validation facultative par phase : l'événement attend la décision d'un autre utilisateur ;
  *  - pièces obligatoires quand la phase en exige ; correction par rectification ou annulation motivée, datée ;
  *  - devises (lot 6b) : une saisie peut être en devise, avec son taux ; « montant » est sa contre-valeur XOF et
- *    tous les contrôles portent sur elle. Une correction garde la devise et le taux de la saisie corrigée.
+ *    tous les contrôles portent sur elle. Une correction garde la devise et le taux de la saisie corrigée ;
+ *  - dépense ventilée : une saisie répartie entre plusieurs sources forme un groupe (un événement par source),
+ *    validé, rejeté, modifié ou retiré d'un bloc ; crédits et enchaînement des phases se contrôlent source par source.
  *
  * Ordre des verrous : PTBA → projet PIP → ligne → source → marché → TDR → dépense.
  */
@@ -90,14 +93,15 @@ class DepenseService
         }
         try {
             return $this->transaction(function () use ($d, $user, $fichiers, $jeton) {
-                $champs = $this->preparer($d);
+                $sources = array_keys($this->ventilation($d));
+                $champs = $this->preparer(['source_id' => $sources[0]] + $d);
                 $version = $this->circuitPour($champs['rattachement']);
                 $phase = $version->phases()->first();
                 Droits::exiger($user, self::permission($phase, 'saisir'), $champs['direction_id']);
                 $operation = new Operation($champs + [
                     'circuit_version_id' => $version->id, 'responsable_id' => ($d['responsable_id'] ?? null) ?: $user->id,
                 ]);
-                $this->verrouillerParents($operation);
+                $this->verrouillerParents($operation, $sources);
                 $this->exigerOuvert($operation);
                 $operation->forceFill([
                     'reference' => References::suivante($champs['rattachement'] === 'ptba' ? 'DEP' : 'DHP', (int) substr($d['date_evenement'], 0, 4)),
@@ -123,7 +127,7 @@ class DepenseService
         }
 
         return $this->transaction(function () use ($operation, $phase, $d, $user, $fichiers) {
-            $op = $this->verrouiller($operation);
+            $op = $this->verrouiller($operation, array_keys((array) ($d['montants'] ?? [])));
             RegleMetier::si($phase->circuit_version_id !== $op->circuit_version_id, 'Cette phase n\'appartient pas au circuit de la dépense.');
             Droits::exiger($user, self::permission($phase, 'saisir'), $op->direction_id);
 
@@ -140,17 +144,26 @@ class DepenseService
             $this->exigerAuteurEnAttente($ev, $user);
             $this->exigerOuvert($op);
             $phase = $ev->phase;
+            $membres = $ev->saisieComplete()->lockForUpdate()->get();
             if ($ev->nature === 'realisation') {
-                $ev->fill($this->champsSaisie($op, $phase, $d));
-                $this->exigerTransactionLibre($ev);
+                $montants = is_array($d['montants'] ?? null) ? $this->ventilation($d) : null;
+                RegleMetier::si($montants === null && $membres->count() > 1, 'Cette saisie est répartie entre plusieurs sources : modifiez le montant de chacune.');
+                RegleMetier::si($montants !== null && (count($montants) !== $membres->count() || $membres->contains(fn ($m) => ! isset($montants[$m->source_id]))),
+                    'Gardez les mêmes sources de financement, chacune avec un montant positif ; pour en changer, retirez la saisie et refaites-la.');
+                foreach ($membres as $m) {
+                    $m->fill($this->champsSaisie($op, $phase, ($montants === null ? [] : ['montant' => $montants[$m->source_id]]) + $d));
+                    if ($m->rang === 0) {
+                        $this->exigerTransactionLibre($m);
+                    }
+                    $m->save();
+                }
             } else {
-                $ev->fill(['date_evenement' => $d['date_evenement'], 'motif' => $d['motif'] ?? $ev->motif]);
+                $membres->each(fn ($m) => $m->fill(['date_evenement' => $d['date_evenement'], 'motif' => $d['motif'] ?? $m->motif])->save());
             }
-            $ev->save();
-            $this->ajouterPieces($ev, $phase, $fichiers, $user);
-            $this->controler($op, $ev);
+            $this->ajouterPieces($membres->first(), $phase, $fichiers, $user);
+            $this->controler($op, ...$membres);
 
-            return $ev;
+            return $membres->firstWhere('id', $ev->id);
         });
     }
 
@@ -161,10 +174,11 @@ class DepenseService
             $op = $this->verrouiller($evenement->operation);
             $ev = Evenement::whereKey($evenement->id)->lockForUpdate()->firstOrFail();
             $this->exigerAuteurEnAttente($ev, $user);
-            $ev->forceFill(['statut' => 'retire'])->save();
+            $membres = $ev->saisieComplete()->lockForUpdate()->get();
+            $membres->each(fn ($m) => $m->forceFill(['statut' => 'retire'])->save());
             $this->controler($op);
 
-            return $ev;
+            return $membres->firstWhere('id', $ev->id);
         });
     }
 
@@ -189,15 +203,18 @@ class DepenseService
             RegleMetier::si($ev->statut !== 'en_attente', 'Cette saisie n\'est pas en attente de validation.');
             RegleMetier::si($ev->saisi_par === $user->id, 'L\'auteur d\'une saisie ne peut pas la valider ni la rejeter.');
             $this->exigerOuvert($op);
+            $membres = $ev->saisieComplete()->lockForUpdate()->get();
             if ($statut === 'valide') {
-                $this->exigerPiecesRequises($ev, $ev->phase);
+                $this->exigerPiecesRequises($membres->first(), $ev->phase);
             }
-            $ev->forceFill(['statut' => $statut, 'valide_par' => $user->id, 'valide_le' => now(), 'motif_rejet' => $motif])->save();
+            foreach ($membres as $m) {
+                $m->forceFill(['statut' => $statut, 'valide_par' => $user->id, 'valide_le' => now(), 'motif_rejet' => $motif])->save();
+                Journal::tracer($statut === 'valide' ? 'validation' : 'rejet', $m, null, null, $motif);
+            }
             $this->controler($op);
-            app(NotificationsSaisies::class)->decision($ev, $op);
-            Journal::tracer($statut === 'valide' ? 'validation' : 'rejet', $ev, null, null, $motif);
+            app(NotificationsSaisies::class)->decision($membres->first(), $op);
 
-            return $ev;
+            return $membres->firstWhere('id', $ev->id);
         });
     }
 
@@ -240,7 +257,7 @@ class DepenseService
 
             $phase = $o->phase;
             $ev = new Evenement([
-                'operation_id' => $op->id, 'circuit_phase_id' => $phase->id, 'type_phase' => $phase->type, 'ordre_phase' => $phase->ordre,
+                'operation_id' => $op->id, 'source_id' => $o->source_id, 'circuit_phase_id' => $phase->id, 'type_phase' => $phase->type, 'ordre_phase' => $phase->ordre,
                 'nature' => $nature, 'evenement_origine_id' => $o->id, 'montant' => $ecart, 'date_evenement' => $date,
                 'devise_id' => $o->devise_id, 'montant_devise' => $ecartDevise, 'taux' => $o->taux,
                 'motif' => trim($d['motif']), 'facture_id' => $o->facture_id, 'compte_tresorerie_id' => $o->compte_tresorerie_id,
@@ -276,14 +293,15 @@ class DepenseService
     // ---------------------------------------------------------------- Lecture
 
     /**
-     * Montants par phase d'une dépense.
+     * Montants par phase d'une dépense, toutes sources ou une seule.
      *
      * @return Collection<int, array{phase: CircuitPhase, valide: string, attente: string, reserve: string, ferme: string, saisissable: string}>
      */
-    public function phases(Operation $op): Collection
+    public function phases(Operation $op, ?int $sourceId = null): Collection
     {
         $phases = CircuitPhase::where('circuit_version_id', $op->circuit_version_id)->orderBy('ordre')->get();
-        $evenements = Evenement::where('operation_id', $op->id)->whereIn('statut', ['valide', 'en_attente'])->get(['ordre_phase', 'statut', 'montant']);
+        $evenements = Evenement::where('operation_id', $op->id)->whereIn('statut', ['valide', 'en_attente'])
+            ->when($sourceId, fn ($q) => $q->where('source_id', $sourceId))->get(['ordre_phase', 'statut', 'montant']);
         $resultat = collect();
         $fermePrecedente = null;
         foreach ($phases as $phase) {
@@ -319,24 +337,63 @@ class DepenseService
 
     // ---------------------------------------------------------------- Écriture interne
 
+    /**
+     * Montant pris sur chaque source : « montants » [source => montant], ou « source_id » et « montant ».
+     *
+     * @return array<int, mixed>
+     */
+    private function ventilation(array $d, ?Operation $op = null): array
+    {
+        if (is_array($d['montants'] ?? null)) {
+            $montants = array_filter($d['montants'], fn ($m) => filled($m) && Argent::normaliser($m) !== '0.00');
+            RegleMetier::si(! $montants, 'Saisissez le montant pris sur au moins une source de financement.');
+            ksort($montants);
+
+            return $montants;
+        }
+        $source = ($d['source_id'] ?? null) ?: null;
+        if (! $source && $op) {
+            $utilisees = $op->sourcesUtilisees()->pluck('sources_financement.id');
+            RegleMetier::si($utilisees->count() > 1, 'Cette dépense est financée par plusieurs sources : répartissez le montant source par source.');
+            $source = $utilisees->first() ?? $op->source_id;
+        }
+        RegleMetier::si(! $source, 'Indiquez la source de financement.');
+
+        return [(int) $source => $d['montant'] ?? null];
+    }
+
+    /** Une saisie : un événement par source, les pièces et la référence unique étant portées par le premier. */
     private function enregistrer(Operation $op, CircuitPhase $phase, string $nature, array $d, User $user, array $fichiers): Evenement
     {
         $this->exigerOuvert($op);
-        $ev = new Evenement($this->champsSaisie($op, $phase, $d) + [
-            'operation_id' => $op->id, 'circuit_phase_id' => $phase->id, 'type_phase' => $phase->type, 'ordre_phase' => $phase->ordre, 'nature' => $nature,
-        ]);
-        $ev->forceFill([
-            'statut' => $phase->validation_requise ? 'en_attente' : 'valide', 'saisi_par' => $user->id,
-            'valide_le' => $phase->validation_requise ? null : now(), 'jeton' => $d['jeton'] ?? null,
-        ]);
-        $this->exigerTransactionLibre($ev);
-        $ev->save();
-        $this->ajouterPieces($ev, $phase, $fichiers, $user);
-        $this->exigerPiecesRequises($ev, $phase);
-        $this->controler($op, $ev);
-        $this->prevenir($ev, $op);
+        $montants = $this->ventilation($d, $op);
+        $groupe = count($montants) > 1 ? (string) Str::uuid() : null;
+        $evenements = [];
+        foreach ($montants as $sourceId => $montant) {
+            $source = SourceFinancement::findOrFail($sourceId);
+            $this->credits->position($op->ligne_budgetaire_id, $source->id);
+            $rang = count($evenements);
+            $ev = new Evenement($this->champsSaisie($op, $phase, ['montant' => $montant] + $d) + [
+                'operation_id' => $op->id, 'source_id' => $source->id, 'groupe' => $groupe, 'rang' => $rang,
+                'circuit_phase_id' => $phase->id, 'type_phase' => $phase->type, 'ordre_phase' => $phase->ordre, 'nature' => $nature,
+            ]);
+            $ev->forceFill([
+                'statut' => $phase->validation_requise ? 'en_attente' : 'valide', 'saisi_par' => $user->id,
+                'valide_le' => $phase->validation_requise ? null : now(), 'jeton' => $rang === 0 ? ($d['jeton'] ?? null) : null,
+            ]);
+            if ($rang === 0) {
+                $this->exigerTransactionLibre($ev);
+            }
+            $ev->save();
+            $evenements[] = $ev;
+        }
+        $premier = $evenements[0];
+        $this->ajouterPieces($premier, $phase, $fichiers, $user);
+        $this->exigerPiecesRequises($premier, $phase);
+        $this->controler($op, ...$evenements);
+        $this->prevenir($premier, $op);
 
-        return $ev;
+        return $premier;
     }
 
     private function champsSaisie(Operation $op, CircuitPhase $phase, array $d): array
@@ -393,7 +450,8 @@ class DepenseService
     {
         if ($ev->reference_transaction) {
             RegleMetier::si(Evenement::where('compte_tresorerie_id', $ev->compte_tresorerie_id)->where('reference_transaction', $ev->reference_transaction)
-                ->where('nature', 'realisation')->whereNotIn('statut', ['rejete', 'retire'])->when($ev->exists, fn ($q) => $q->whereKeyNot($ev->id))->exists(),
+                ->where('nature', 'realisation')->whereNotIn('statut', ['rejete', 'retire'])->when($ev->exists, fn ($q) => $q->whereKeyNot($ev->id))
+                ->when($ev->groupe, fn ($q, $g) => $q->where(fn ($q) => $q->whereNull('groupe')->orWhere('groupe', '!=', $g)))->exists(),
                 'La référence de transaction « '.$ev->reference_transaction.' » est déjà utilisée sur ce compte.');
         }
     }
@@ -428,10 +486,11 @@ class DepenseService
 
     /**
      * Contrôles d'ensemble de la dépense après une écriture.
-     * $saisie : l'événement écrit, pour les contrôles qui ne portent que sur lui (dates, disponible à l'entrée).
+     * $saisies : les événements écrits (une saisie répartie), pour les contrôles qui ne portent que sur eux.
      */
-    private function controler(Operation $op, ?Evenement $saisie = null): void
+    private function controler(Operation $op, Evenement ...$saisies): void
     {
+        $saisie = $saisies[0] ?? null;
         $exercice = Exercice::findOrFail($op->exercice_id);
         $phases = $this->phases($op);
         $premiere = $phases->first()['phase'];
@@ -462,30 +521,42 @@ class DepenseService
             RegleMetier::si(Argent::cmp($total, 0) < 0, 'Une correction ne peut pas rendre une saisie négative.');
         }
 
-        // Une phase ne dépasse pas ce qui est validé dans la précédente.
-        $precedente = null;
-        foreach ($phases as $p) {
-            RegleMetier::si(Argent::cmp($p['ferme'], 0) < 0, 'Le montant de la phase « '.$p['phase']->libelle.' » deviendrait négatif.');
-            if ($precedente) {
-                RegleMetier::si(Argent::superieur($p['reserve'], $precedente['ferme']),
-                    'Phase « '.$p['phase']->libelle.' » : '.Argent::format($p['reserve']).' dépasseraient les '.Argent::format($precedente['ferme'])
-                    .' validés en « '.$precedente['phase']->libelle.' ».');
+        // Source par source, une phase ne dépasse pas ce qui est validé dans la précédente.
+        $codes = $op->sourcesUtilisees()->pluck('code', 'sources_financement.id');
+        $parSource = $codes->map(fn ($code, $id) => $this->phases($op, $id));
+        foreach ($parSource as $sourceId => $suite) {
+            $mention = $codes->count() > 1 ? ' (source '.$codes[$sourceId].')' : '';
+            $precedente = null;
+            foreach ($suite as $p) {
+                RegleMetier::si(Argent::cmp($p['ferme'], 0) < 0, 'Le montant de la phase « '.$p['phase']->libelle.' »'.$mention.' deviendrait négatif.');
+                if ($precedente) {
+                    RegleMetier::si(Argent::superieur($p['reserve'], $precedente['ferme']),
+                        'Phase « '.$p['phase']->libelle.' »'.$mention.' : '.Argent::format($p['reserve']).' dépasseraient les '.Argent::format($precedente['ferme'])
+                        .' validés en « '.$precedente['phase']->libelle.' ».');
+                }
+                $precedente = $p;
             }
-            $precedente = $p;
         }
 
         $ligne = LigneBudgetaire::findOrFail($op->ligne_budgetaire_id);
         RegleMetier::si(! $ligne->ptba_id && ! $ligne->creditsHors()->exists(), 'La ligne hors PTBA n\'a pas de crédits.');
 
-        // Première phase : bornée par le disponible au moment où elle augmente (sans le réduire).
-        if ($saisie && $saisie->ordre_phase === $premiere->ordre && Argent::positif($saisie->montant)) {
-            $this->controle->exigerDisponible($ligne, $op->source_id, $phases->first()['reserve'], $op->id);
+        // Première phase : bornée par le disponible de chaque source au moment où elle augmente (sans le réduire).
+        foreach ($saisies as $s) {
+            if ($s->ordre_phase === $premiere->ordre && Argent::positif($s->montant)) {
+                $this->controle->exigerDisponible($ligne, $s->source_id, $parSource[$s->source_id]->first()['reserve'], $op->id);
+            }
         }
 
         // Décaissement : consomme les crédits (en attente compris) et respecte TDR et marché.
         $decaisse = $phases->first(fn ($p) => $p['phase']->type === 'decaissement')['reserve'] ?? '0';
         if (Argent::positif($decaisse) && (! $saisie || $saisie->type_phase === 'decaissement')) {
-            $this->controle->exigerDisponible($ligne, $op->source_id, $decaisse, $op->id);
+            foreach ($parSource as $sourceId => $suite) {
+                $sur = $suite->first(fn ($p) => $p['phase']->type === 'decaissement')['reserve'] ?? '0';
+                if (Argent::positif($sur)) {
+                    $this->controle->exigerDisponible($ligne, $sourceId, $sur, $op->id);
+                }
+            }
             if ($op->marche_id) {
                 $marche = Marche::findOrFail($op->marche_id);
                 $reste = Argent::moins($marche->plafond(), $this->credits->consommeSur('marche_id', $marche->id, $op->id));
@@ -519,7 +590,9 @@ class DepenseService
         RegleMetier::si($enregistre && ! $enregistre->actif, 'Ce bénéficiaire est inactif.');
         RegleMetier::si($fournisseur && $enregistre, 'Choisissez un fournisseur ou un bénéficiaire enregistré, pas les deux.');
         $beneficiaire = $fournisseur?->raison_sociale ?? $enregistre?->nom ?? trim((string) ($d['beneficiaire'] ?? ''));
-        RegleMetier::si($beneficiaire === '', 'Indiquez le fournisseur ou le bénéficiaire.');
+        // Facultatif pour une dépense du PTBA : il se complète ensuite dans « Modifier les informations ».
+        RegleMetier::si($beneficiaire === '' && ! $ligne->ptba_id, 'Indiquez le fournisseur ou le bénéficiaire.');
+        $beneficiaire = $beneficiaire ?: 'Non précisé';
 
         $activite = null;
         $pipParDefaut = ['inscrit' => false, 'rubrique' => null];
@@ -538,8 +611,8 @@ class DepenseService
         $direction = $ligne->ptba?->direction_id ?? ($d['direction_id'] ?? null) ?: $ligne->direction_id;
         RegleMetier::si(! $direction, 'Indiquez la direction bénéficiaire.');
         $source = SourceFinancement::findOrFail($d['source_id']);
-        // PIP et rattachement PTBA sont deux notions indépendantes.
-        $inscrit = array_key_exists('inscrit_pip', $d) ? (bool) $d['inscrit_pip'] : $pipParDefaut['inscrit'];
+        // Sans précision, l'inscription au PIP suit l'activité, ou le projet PIP du PTBA.
+        $inscrit = array_key_exists('inscrit_pip', $d) ? (bool) $d['inscrit_pip'] : $pipParDefaut['inscrit'] || (bool) $ligne->ptba?->projet_id;
 
         $champs = [
             'rattachement' => $ligne->ptba_id ? 'ptba' : 'hors_ptba',
@@ -579,7 +652,8 @@ class DepenseService
         return $champs;
     }
 
-    private function verrouillerParents(Operation $op): void
+    /** @param  list<int|string>  $sources  sources de la saisie en cours, en plus de celles de la dépense */
+    private function verrouillerParents(Operation $op, array $sources = []): void
     {
         if ($op->ptba_id) {
             $ptba = Ptba::whereKey($op->ptba_id)->lockForUpdate()->first();
@@ -588,7 +662,8 @@ class DepenseService
             }
         }
         LigneBudgetaire::whereKey($op->ligne_budgetaire_id)->lockForUpdate()->first();
-        SourceFinancement::whereKey($op->source_id)->lockForUpdate()->first();
+        $sources = array_merge($sources, [$op->source_id], $op->exists ? Evenement::where('operation_id', $op->id)->distinct()->pluck('source_id')->all() : []);
+        SourceFinancement::whereKey($sources)->orderBy('id')->lockForUpdate()->get();
         if ($op->marche_id) {
             Marche::whereKey($op->marche_id)->lockForUpdate()->first();
         }
@@ -598,9 +673,9 @@ class DepenseService
     }
 
     /** Verrouille les parents puis la dépense, et la relit. */
-    public function verrouiller(Operation $operation): Operation
+    public function verrouiller(Operation $operation, array $sources = []): Operation
     {
-        $this->verrouillerParents(Operation::findOrFail($operation->id));
+        $this->verrouillerParents(Operation::findOrFail($operation->id), $sources);
 
         return Operation::whereKey($operation->id)->lockForUpdate()->firstOrFail();
     }
