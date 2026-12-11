@@ -6,6 +6,7 @@ use App\Imports\ModelePtbaExcel;
 use App\Models as M;
 use App\Services\ProjetService;
 use App\Services\Ptba\PtbaService;
+use App\Support\Argent;
 use App\Support\Tenancy\Tenant;
 use Illuminate\Http\UploadedFile;
 use OpenSpout\Common\Entity\Row;
@@ -70,7 +71,7 @@ it('reconnaît le format ministère et le traduit en composantes, activités, li
     $erreurs = $import->lignes()->get()->pluck('erreurs')->flatten()->all();
     expect($import->format)->toBe(FormatMinistere::FORMAT)
         ->and($import->statut)->toBe('pret', json_encode([$import->rapport['erreurs_globales'], $erreurs], JSON_UNESCAPED_UNICODE))
-        ->and($import->rapport['compte'])->toEqual(['composante' => 2, 'activite' => 3, 'ligne' => 4, 'resultat' => 4])
+        ->and($import->rapport['compte'])->toEqual(['composante' => 4, 'activite' => 3, 'ligne' => 4, 'resultat' => 4])
         ->and($import->rapport['par_source'])->toBe(['ETAT' => '288000000.00', 'PNUD' => '62000000.00'])
         ->and($import->lignes()->first()->numero)->toBe(6); // numéro de ligne Excel, lignes vides comprises
 
@@ -79,6 +80,12 @@ it('reconnaît le format ministère et le traduit en composantes, activités, li
     expect($ptba->versionCourante()->budget_total)->toBe('350000000.00')
         ->and($this->m->noeud($ptba, 'C2')->budget)->toBe('312000000.00')
         ->and($this->m->noeud($ptba, 'C4')->budget)->toBe('38000000.00');
+
+    // La ligne « Résultat » est une sous-composante, qui reçoit ses activités.
+    $r = $this->m->noeud($ptba, 'R2.1');
+    expect($r->libelle)->toBe('La couverture forestière est améliorée')->and($r->budget)->toBe('312000000.00')
+        ->and($r->parent_element_id)->toBe($this->m->noeud($ptba, 'C2')->ptba_element_id)
+        ->and($this->m->noeud($ptba, 'A2.1.1')->parent_element_id)->toBe($r->ptba_element_id);
 
     $a = $this->m->noeud($ptba, 'A2.1.1');
     expect($a->libelle)->toBe('Création des plantations communales')
@@ -99,31 +106,37 @@ it('reconnaît le format ministère et le traduit en composantes, activités, li
     // Un résultat attendu par indicateur, unités et cibles dans le même ordre.
     $resultats = M\Indicateur::where('ptba_id', $ptba->id)->orderBy('id')->get()->map(fn ($i) => [$i->libelle, $i->unite]);
     expect($resultats->all())->toContain(["Nombre d'équipements", 'Nombre'], ['Nombre de campagnes', 'Nombre'], ['Superficie de plantation', 'ha'])
-        ->and(M\PtbaElement::where('ptba_id', $ptba->id)->count())->toBe(5); // les lignes « Résultat » ne sont pas importées
+        ->and(M\PtbaElement::where('ptba_id', $ptba->id)->count())->toBe(7); // 2 composantes, 2 « Résultat » en sous-composantes, 3 activités
 });
 
-it('bloque un fichier dont les montants ne se recoupent pas, sans rien écrire', function () {
+it('importe malgré des montants qui ne se recoupent pas, en le signalant', function () {
     $corps = corpsTerroirs();
     $corps[2][1] = 51000000; // budget prévisionnel différent de PNUD + État
-    $import = app(ImportPtbaService::class)->televerser($this->cible, classeurMinistere($corps, '360000000'), $this->m->u['compta']);
-    $erreurs = $import->lignes()->get()->mapWithKeys(fn ($l) => [$l->numero.$l->donnees['type'] => implode(' ', $l->erreurs)]);
-    expect($import->statut)->toBe('en_erreur')
-        ->and($erreurs['8activite'])->toContain('différent de la somme des financements')
-        ->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Total général du fichier')
-        ->and(M\PtbaElement::where('ptba_id', $this->cible->id)->count())->toBe(0);
+    $service = app(ImportPtbaService::class);
+    $import = $service->televerser($this->cible, classeurMinistere($corps, '360000000'), $this->m->u['compta']);
+    $reserves = $import->lignes()->get()->mapWithKeys(fn ($l) => [$l->numero.$l->donnees['type'] => implode(' ', $l->donnees['reserves'])]);
+    expect($import->statut)->toBe('pret')->and($import->rapport['nombre_erreurs'])->toBe(0)
+        ->and($reserves['8activite'])->toContain('différent de la somme des financements')
+        ->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Total général du fichier');
+    $service->importer($import, $this->m->u['compta']);
+    expect($this->cible->fresh()->versionCourante()->budget_total)->toBe('350000000.00');
 });
 
-it('signale une source inconnue, un montant illisible, une ligne financée non reconnue et une autre année', function () {
+it('importe la structure et signale une source inconnue, un montant illisible, une ligne non reconnue et une autre année', function () {
     $corps = corpsTerroirs();
     $corps[3][3] = 'deux cents';
     $corps[] = ['Appui divers sans préfixe', 1000, '', 1000];
     M\SourceFinancement::where('code', 'PNUD')->update(['actif' => false]);
-    $import = app(ImportPtbaService::class)->televerser($this->cible, classeurMinistere($corps, null, (int) date('Y') - 1), $this->m->u['compta']);
-    $texte = $import->lignes()->get()->pluck('erreurs')->flatten()->implode(' ');
-    expect($import->statut)->toBe('en_erreur')
+    $service = app(ImportPtbaService::class);
+    $import = $service->televerser($this->cible, classeurMinistere($corps, null, (int) date('Y') - 1), $this->m->u['compta']);
+    $texte = $import->lignes()->get()->flatMap(fn ($l) => [...$l->erreurs, ...$l->donnees['reserves']])->implode(' ');
+    expect($import->statut)->toBe('pret')->and($import->rapport['nombre_erreurs'])->toBe(1)
         ->and($texte)->toContain('Aucune source de financement active ne correspond à la colonne « PNUD (Don) »')
         ->toContain('« deux cents » n\'est pas un montant')->toContain('Ligne financée non reconnue')
         ->and(implode(' ', $import->rapport['erreurs_globales']))->toContain("indique l'année ".(date('Y') - 1));
+    $service->importer($import, $this->m->u['compta']);
+    expect(M\PtbaElement::where('ptba_id', $this->cible->id)->count())->toBe(7)
+        ->and($this->cible->fresh()->versionCourante()->budget_total)->toBe('38000000.00');
 });
 
 it('lit les intitulés du format ministère', function () {
@@ -160,8 +173,22 @@ it('refuse un import qui ferait dépasser le coût total du projet du PTBA (lot 
         'responsable_id' => $u->id, 'code' => $this->cible->code, 'intitule' => $this->cible->intitule, 'projet_id' => $projet->id], $u);
     $service = app(ImportPtbaService::class);
     $import = $service->televerser($this->cible->fresh(), classeurMinistere(corpsTerroirs(), '350000000'), $u);
-    // Le dépassement apparaît dès la prévisualisation, et l'import reste impossible.
-    expect($import->statut)->toBe('en_erreur')->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Coût total du projet PIP-T dépassé');
-    refuse(fn () => $service->importer($import, $u), 'Corrigez les erreurs');
-    expect($this->cible->fresh()->versionCourante()->budget_total)->toBe('0.00');
+    // Le dépassement apparaît dès la prévisualisation : seul ce qui entre dans le coût du projet est importé.
+    expect($import->statut)->toBe('pret')->and($import->lignes()->get()->pluck('erreurs')->flatten()->implode(' '))->toContain('Coût total du projet PIP-T dépassé');
+    $service->importer($import, $u);
+    $v = $this->cible->fresh()->versionCourante();
+    expect(Argent::superieur($v->budget_total, '300000000'))->toBeFalse()
+        ->and(M\PtbaElement::where('ptba_id', $this->cible->id)->count())->toBe(7);
+});
+
+it('laisse à leur place les activités importées avant que « Résultat » devienne une sous-composante', function () {
+    $service = app(ImportPtbaService::class);
+    $sansResultats = array_values(array_filter(corpsTerroirs(), fn ($l) => ! str_starts_with($l[0], 'Résultat')));
+    $service->importer($service->televerser($this->cible, classeurMinistere($sansResultats, '350000000'), $this->m->u['compta']), $this->m->u['compta']);
+
+    $import = $service->televerser($this->cible->fresh(), classeurMinistere(corpsTerroirs(), '350000000'), $this->m->u['compta']);
+    expect($import->statut)->toBe('pret')->and($import->rapport['nombre_erreurs'])->toBe(0)
+        ->and($import->rapport['compte']['composante'])->toBe(2);
+    $service->importer($import, $this->m->u['compta']);
+    expect(M\PtbaElement::where('ptba_id', $this->cible->id)->count())->toBe(5);
 });

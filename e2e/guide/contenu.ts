@@ -69,9 +69,9 @@ export const CHAPITRES: Chapitre[] = [
     },
     {
         titre: 'Importer et exporter en Excel',
-        intro: 'Un PTBA se prépare volontiers dans Excel. L\'import accepte le <b>format ministère</b> (celui de ptba.xlsx) et le <b>format détaillé</b> (celui que l\'export produit). Le contrôle est immédiat, ligne par ligne : si tout est correct, « Importer dans le PTBA » écrit tout ; à la moindre erreur, rien n\'est écrit.',
-        etapes: ['Créez d\'abord le PTBA (vide) puis ouvrez <b>Reporting → Import Excel d\'un PTBA</b>.', 'Téléchargez un modèle, remplissez-le, puis téléversez-le.', 'Lisez la prévisualisation : chaque élément est « Nouvelle », « Mise à jour » ou « Inchangée » ; les éléments absents du fichier sont signalés « Retirés ».', 'Confirmez l\'import. Pour corriger un PTBA : exportez-le, modifiez, réimportez.'],
-        conseil: 'Un élément absent du fichier est retiré du PTBA, mais l\'import est refusé s\'il porte déjà des dépenses, TDR, marchés ou réalisations. Rien n\'est jamais créé en double : chaque élément est reconnu par son code.',
+        intro: 'Un PTBA se prépare volontiers dans Excel. L\'import accepte le <b>format ministère</b> (celui de ptba.xlsx, où une ligne « Résultat » devient une sous-composante) et le <b>format détaillé</b> (celui que l\'export produit). <b>Une erreur n\'empêche pas l\'import</b> : les lignes valides sont importées, les autres sont listées avec leur motif.',
+        etapes: ['Créez d\'abord le PTBA (vide) puis ouvrez <b>Reporting → Import Excel d\'un PTBA</b>.', 'Téléchargez un modèle, remplissez-le, puis téléversez-le.', 'Lisez la prévisualisation : chaque ligne est « Nouvelle », « Mise à jour », « Inchangée », « Avec réserve » ou « Rejetée ».', 'Confirmez l\'import, puis téléchargez les « Lignes à corriger », corrigez le fichier d\'origine et réimportez-le en entier.'],
+        conseil: 'Les plafonds restent bloquants : seul ce qui dépasse est rejeté. Un élément absent du fichier est retiré, sauf s\'il porte des dépenses, TDR, marchés ou réalisations ; tant qu\'une ligne est rejetée, rien n\'est retiré. Rien n\'est jamais créé en double.',
         captures: [
             { legende: 'Import Excel : modèles et historique des imports', url: '/imports' },
         ],

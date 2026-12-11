@@ -447,3 +447,12 @@ Elles remplacent les points contraires du cahier des charges et de `CONCEPTION.m
 - Généré par Playwright (`npm run guide:pdf`, `e2e/guide/`) sur les données DÉMO ; le PDF est versionné dans `resources/guides/`.
 - À régénérer après toute évolution notable de l'interface. Aucun nouveau paquet.
 - Tests : `GuideAdministrateurTest` (téléchargement, accès refusé au directeur et au comptable, journal, menu).
+
+## Import partiel (demandes du 2026-12-10)
+- Décision de l'utilisateur, qui remplace « tout ou rien » : les lignes valides sont importées, les invalides listées ;
+  les plafonds restent bloquants, élément par élément ; format ministère : « Résultat » = sous-composante.
+- Choix pris, à confirmer : responsable inconnu, date ou mois invalide d'une activité = importée « avec réserve » ;
+  total ou année du fichier incohérents = simple avertissement ; aucun retrait tant qu'une ligne est rejetée.
+- Corrigé au passage : une écriture groupée contrôlait les plafonds avec l'ancien budget total du PTBA.
+- Gros fichier touchant un plafond (100 activités) : environ 20 s par étape mesurés en test.
+

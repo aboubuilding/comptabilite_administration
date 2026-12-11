@@ -153,48 +153,53 @@ it('met à jour ce qui a changé, ajoute le nouveau et retire ce qui manque, en 
         ->and($v->budget_total)->toBe('59000000.00');
 });
 
-it('refuse de retirer une activité engagée, un résultat constaté ou de déplacer un élément', function () {
+it('conserve une activité engagée et ne déplace rien, sans bloquer le reste', function () {
     $ptba = $this->m->ptba();
     $u = $this->m->u['compta'];
     $this->m->depense($ptba, '3000000');
     $avant = photo($ptba);
     $service = app(ImportPtbaService::class);
 
-    // A1 (engagée) absente du fichier.
+    // A1 (engagée) absente du fichier : conservée, et signalée.
     $sansA1 = collect(rangsExport($ptba))->reject(fn ($r) => $r['code'] === 'A1' || $r['parent'] === 'A1')->values()->all();
     $import = $service->televerser($ptba, classeurReimport($sansA1), $u);
-    expect($import->statut)->toBe('en_erreur')->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Activité A1 absente du fichier')->toContain('dépenses y sont rattachées');
+    expect(array_column($import->rapport['retraits'], 'code'))->not->toContain('A1')
+        ->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Activité A1 absente du fichier')->toContain('dépenses y sont rattachées');
 
-    // A1 sous une autre composante : un import ne déplace rien.
+    // A1 sous une autre composante : la ligne est rejetée, la nouvelle composante est créée.
     $deplace = collect(rangsExport($ptba))->map(fn ($r) => $r['code'] === 'A1' && $r['niveau'] === 'Activité' ? array_merge($r, ['parent' => 'C9']) : $r)->all();
     $deplace[] = ['niveau' => 'Composante', 'code' => 'C9', 'libelle' => 'Autre', 'budget' => '1000000'];
     $import = $service->televerser($ptba, classeurReimport($deplace), $u);
-    expect($import->statut)->toBe('en_erreur')
+    expect($import->statut)->toBe('pret')->and($import->rapport['retraits'])->toBe([])
         ->and($import->lignes()->get()->pluck('erreurs')->flatten()->implode(' '))->toContain('ne déplace pas');
+    expect(photo($ptba))->toBe($avant); // la prévisualisation n'écrit rien
 
     // Un TDR existant ne change pas de montant par import.
     app(TdrService::class)->creer($ptba, $this->m->noeud($ptba, 'A2')->ptba_element_id, ['titre' => 'Étude', 'montant' => '5000000'], $u);
     $tdr = collect(rangsExport($ptba))->map(fn ($r) => $r['niveau'] === 'TDR' ? array_merge($r, ['budget' => '6000000']) : $r)->all();
     $import = $service->televerser($ptba, classeurReimport($tdr), $u);
-    expect($import->statut)->toBe('en_erreur')
-        ->and($import->lignes()->get()->pluck('erreurs')->flatten()->implode(' '))->toContain('ne modifie pas un TDR');
-
-    $photo = photo($ptba);
-    expect(array_diff_key($photo, ['tdr' => 1]))->toBe(array_diff_key($avant, ['tdr' => 1]));
+    expect($import->lignes()->get()->pluck('erreurs')->flatten()->implode(' '))->toContain('ne modifie pas un TDR');
+    $service->importer($import, $u);
+    expect(M\Tdr::where('ptba_id', $ptba->id)->value('montant'))->toBe('5000000.00')
+        ->and(array_diff_key(photo($ptba), ['tdr' => 1]))->toBe(array_diff_key($avant, ['tdr' => 1]));
 });
 
-it('contrôle la programmation financière du fichier et la répartition par source contre le budget', function () {
+it('écarte seules une programmation trop forte et une répartition incohérente', function () {
     $ptba = $this->m->ptba();
     $u = $this->m->u['compta'];
     $service = app(ImportPtbaService::class);
+    $avant = photo($ptba);
     $rangs = collect(rangsExport($ptba))->map(fn ($r) => $r['code'] === 'A2' && $r['niveau'] === 'Activité' ? array_merge($r, ['m1' => '30000000', 'm2' => '20000000']) : $r)->all();
     $import = $service->televerser($ptba, classeurReimport($rangs), $u);
-    expect($import->statut)->toBe('en_erreur')->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('programmation financière');
+    $reserves = $import->lignes()->get()->flatMap(fn ($l) => $l->donnees['reserves'])->implode(' ');
+    expect($import->statut)->toBe('pret')->and($reserves)->toContain('Programmation financière non reprise');
 
     $rangs = rangsExport($ptba);
     $rangs[] = ['niveau' => 'Répartition par source', 'parent' => 'C1', 'source' => 'ETAT', 'montant' => '10000000'];
     $import = $service->televerser($ptba, classeurReimport($rangs), $u);
-    expect($import->statut)->toBe('en_erreur')->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Composante C1');
+    expect($import->statut)->toBe('pret')->and($import->lignes()->get()->pluck('erreurs')->flatten()->implode(' '))->toContain('Composante C1');
+    $service->importer($import, $u);
+    expect(photo($ptba))->toBe($avant); // composante C1 laissée telle quelle
 });
 
 it('refuse l\'import vers le PTBA d\'une autre organisation', function () {

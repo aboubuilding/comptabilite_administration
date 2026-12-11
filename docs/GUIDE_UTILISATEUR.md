@@ -110,7 +110,7 @@ mensuelle. Plusieurs par activité. La fiche et l'arbre affichent le réalisé e
     | Dans le fichier | Dans l'application |
     |---|---|
     | Composante 2 | composante C2, budget = somme de ses activités, réparti par source |
-    | Résultat 2.1 | non importé (présentation) ; ses activités vont dans la composante |
+    | Résultat 2.1 | sous-composante R2.1 de la composante, qui reçoit ses activités |
     | Activité 2.1.1 | activité A2.1.1 et son budget (un crédit par source non nulle) |
     | Colonne « PNUD (Don) », « Etat »… | source dont le code ou le libellé correspond (PNUD, ETAT) |
     | Indicateur / Unité / Valeur cible | un résultat attendu par indicateur (un par ligne dans la cellule) |
@@ -123,17 +123,21 @@ mensuelle. Plusieurs par activité. La fiche et l'arbre affichent le réalisé e
     « Répartition par source » (une par source) : répartition d'une composante, dont le budget est la somme.
     Colonnes « Prog. janv. » à « Prog. déc. » sur une activité : sa programmation financière.
 
-  Téléversez : le contrôle est immédiat, ligne Excel par ligne Excel. Si tout est correct, « Importer dans le
-  PTBA » écrit tout ; à la moindre erreur, rien n'est écrit. Le suivi (TDR, dépenses,
-  réalisations des résultats) se fait ensuite sur les activités et lignes créées.
+  Téléversez : le contrôle est immédiat, ligne Excel par ligne Excel. **Une erreur n'empêche pas l'import** : les
+  lignes valides sont importées, les autres sont marquées « Rejetée » avec leur motif (ainsi que celles qui en
+  dépendent). Une ligne « Avec réserve » est importée sans la donnée en cause (responsable inconnu, date hors
+  période, financement d'une source inconnue…). Les plafonds restent bloquants : seul ce qui dépasse est rejeté.
+  « Lignes à corriger (Excel) » télécharge la liste ; corrigez **le fichier d'origine** et réimportez-le en entier.
+- **Format ministère** : une ligne « Résultat » devient une **sous-composante** (code « R2.1 ») qui reçoit ses
+  activités. Dans un PTBA importé auparavant, les activités restent où elles sont : un import ne déplace rien.
 - **Réimport** : le fichier décrit **tout** le PTBA. Chaque élément est reconnu par son code ; la
   prévisualisation dit, ligne par ligne, s'il est « Nouvelle », « Mise à jour » (ancienne et nouvelle valeur) ou
   « Inchangée ». Rien n'est jamais créé en double. Un élément du PTBA **absent du fichier est retiré** (carte
-  « Retirés du PTBA ») ; l'import est refusé si cet élément porte déjà des dépenses engagées, des TDR, des marchés
-  ou des réalisations. Un import ne déplace pas un élément sous un autre parent et ne modifie pas un TDR existant.
-  Pour corriger un PTBA : exportez-le, modifiez le fichier, réimportez-le.
+  « Retirés du PTBA »), sauf s'il porte des dépenses, des TDR, des marchés ou des réalisations : il est alors
+  conservé. **Tant qu'une ligne est rejetée, rien n'est retiré.** Un import ne déplace pas un élément sous un autre
+  parent et ne modifie pas un TDR existant. Pour corriger un PTBA : exportez-le, modifiez le fichier, réimportez-le.
 - Option « Aligner le budget total et les contributions sur le fichier » : le budget total et les contributions
-  par source deviennent ceux des activités importées. Sans elle, ils restent inchangés et doivent couvrir le fichier.
+  par source deviennent ceux des activités importées. Sans elle, ils restent inchangés et plafonnent l'import.
 - Une composante sans lignes « Répartition par source » : nouvelle, elle reçoit le cumul de ses activités ;
   existante, elle garde sa répartition si celle-ci égale encore son budget. Les marchés, la programmation physique
   et les dépenses ne sont pas importés.

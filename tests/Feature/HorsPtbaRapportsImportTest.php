@@ -174,33 +174,51 @@ function feuilles(string $chemin): array
     return $feuilles;
 }
 
-it('n\'écrit rien quand le fichier est erroné et signale chaque ligne', function () {
+it('importe les lignes valides et liste les lignes rejetées avec leur motif', function () {
     $ptba = $this->m->ptbaVide();
     $service = app(ImportPtbaService::class);
-    $avant = compteurs();
     $import = $service->televerser($ptba, ecrireClasseur(rangsValides([
         ['niveau' => 'Ligne budgétaire', 'code' => 'LI', 'parent' => 'AI', 'libelle' => 'Ligne importée', 'source' => 'ETAT', 'montant' => '1'], // doublon
         ['niveau' => 'Ligne budgétaire', 'code' => 'LJ', 'parent' => 'AI', 'libelle' => 'X', 'source' => 'XXX', 'montant' => '10'],
         ['niveau' => 'Ligne budgétaire', 'code' => 'LK', 'parent' => 'AI', 'libelle' => 'X', 'source' => 'ETAT', 'montant' => 'douze'],
         ['niveau' => 'Répartition par source', 'parent' => 'AI', 'source' => 'ETAT', 'montant' => '10'], // une activité ne se répartit pas
         ['niveau' => 'Activité', 'code' => 'AZ', 'libelle' => 'Sans composante'],
+        ['niveau' => 'Résultat attendu', 'parent' => 'AZ', 'libelle' => 'Dépend d\'une rejetée', 'unite' => 'u', 'cible' => '1'],
     ])), $this->m->u['compta']);
     $erreurs = $import->lignes()->get()->mapWithKeys(fn ($l) => [$l->numero => implode(' ', $l->erreurs)]);
-    expect($import->statut)->toBe('en_erreur')->and($erreurs[2])->toBe('')->and($erreurs[7])->toContain('Doublon')
+    expect($import->statut)->toBe('pret')->and($erreurs[2])->toBe('')->and($erreurs[7])->toContain('Doublon')
         ->and($erreurs[8])->toContain('inconnue')->and($erreurs[9])->toContain('nombre positif')->and($erreurs[10])->toContain('composante')
-        ->and($erreurs[11])->toContain('composante');
-    refuse(fn () => $service->importer($import, $this->m->u['compta']), 'Corrigez les erreurs');
-    expect(compteurs())->toBe($avant);
+        ->and($erreurs[11])->toContain('composante')->and($erreurs[12])->toContain('est rejeté')
+        ->and($import->rapport['nombre_erreurs'])->toBe(6)->and($import->rapport['nombre_valides'])->toBe(5)
+        ->and($import->rapport['total_finance'])->toBe('4000000.50');
+    $service->importer($import, $this->m->u['compta']);
+    expect($this->m->noeud($ptba->fresh(), 'AI')->libelle)->toBe('Activité importée')
+        ->and($ptba->fresh()->versionCourante()->budget_total)->toBe('4000000.50')
+        ->and(M\ElementVersion::where('ptba_version_id', $ptba->fresh()->versionCourante()->id)->where('code', 'AZ')->exists())->toBeFalse();
+
+    // Les lignes à corriger se téléchargent, avec leur motif.
+    $this->actingAs($this->m->u['compta'])->get("/imports/{$import->id}/rejets")->assertOk()->assertDownload('lignes-a-corriger.xlsx');
 });
 
-it('détecte à la prévisualisation un dépassement d\'enveloppe, sans rien écrire', function () {
+it('rejette seul le montant qui dépasse une enveloppe et garde la structure', function () {
     $ptba = $this->m->ptbaVide();
-    $avant = compteurs();
-    $rangs = rangsValides();
-    $rangs[0]['budget'] = '4000000';
-    $import = app(ImportPtbaService::class)->televerser($ptba, ecrireClasseur($rangs), $this->m->u['compta']);
-    expect($import->statut)->toBe('en_erreur')->and(implode(' ', $import->rapport['erreurs_globales']))->toContain('Budget de la composante CI dépassé')
-        ->and(compteurs())->toBe($avant);
+    $service = app(ImportPtbaService::class);
+    $rangs = rangsValides([
+        ['niveau' => 'Activité', 'code' => 'AK', 'parent' => 'CI', 'libelle' => 'Seconde activité'],
+        ['niveau' => 'Ligne budgétaire', 'code' => 'LK', 'parent' => 'AK', 'libelle' => 'Petite ligne', 'source' => 'ETAT', 'montant' => '500000'],
+    ]);
+    $rangs[0]['budget'] = '4000000'; // AI (4 000 000,50) dépasse, AK (500 000) tient
+    $import = $service->televerser($ptba, ecrireClasseur($rangs), $this->m->u['compta']);
+    $erreurs = $import->lignes()->get()->mapWithKeys(fn ($l) => [$l->numero => implode(' ', $l->erreurs)]);
+    expect($import->statut)->toBe('pret')->and($erreurs[5])->toContain('Budget de la composante CI dépassé')->and($erreurs[6])->toContain('dépassé')
+        ->and($erreurs[3])->toBe('')->and($erreurs[8])->toBe('')->and($import->rapport['total_finance'])->toBe('500000.00')
+        ->and(compteurs()[0])->toBe(0); // la prévisualisation n'écrit rien
+    $service->importer($import, $this->m->u['compta']);
+    $ptba = $ptba->fresh();
+    expect($this->m->noeud($ptba, 'CI')->budget)->toBe('4000000.00')
+        ->and($this->m->noeud($ptba, 'AI')->libelle)->toBe('Activité importée') // créée, sans budget
+        ->and($ptba->versionCourante()->budget_total)->toBe('500000.00')
+        ->and(M\Indicateur::where('ptba_id', $ptba->id)->count())->toBe(1);
 });
 
 it('importe en une fois un fichier correct, avec ses totaux par source', function () {
@@ -215,7 +233,7 @@ it('importe en une fois un fichier correct, avec ses totaux par source', functio
     expect($ptba->fresh()->versionCourante()->budget_total)->toBe('4000000.50')
         ->and($this->m->noeud($ptba->fresh(), 'CI')->budget)->toBe('5000000.00')
         ->and(M\Indicateur::where('ptba_id', $ptba->id)->where('libelle', 'Agents formés')->exists())->toBeTrue();
-    refuse(fn () => $service->importer($import->fresh(), $this->m->u['compta']), 'Corrigez les erreurs');
+    refuse(fn () => $service->importer($import->fresh(), $this->m->u['compta']), 'déjà été importé');
 });
 
 it('cumule les lignes du fichier par activité et répartit par source une composante sans budget saisi (lot 3)', function () {
@@ -242,18 +260,19 @@ it('cumule les lignes du fichier par activité et répartit par source une compo
         ->toBe(['BM' => '2500000.50', 'ETAT' => '2500000.00']);
 });
 
-it('annule tout l\'import si le PTBA a changé depuis la prévisualisation', function () {
+it('conserve un élément engagé depuis la prévisualisation au lieu de le retirer', function () {
     $ptba = $this->m->ptba();
     $u = $this->m->u['compta'];
     $service = app(ImportPtbaService::class);
     // Le fichier ne reprend pas A1 : elle serait retirée, ce qui est possible tant que rien n'y est engagé.
     $import = $service->televerser($ptba, ecrireClasseur(rangsValides()), $u);
-    expect($import->statut)->toBe('pret', json_encode($import->rapport['erreurs_globales'], JSON_UNESCAPED_UNICODE));
+    expect($import->statut)->toBe('pret')->and(array_column($import->rapport['retraits'], 'code'))->toContain('A1');
     // Entre-temps, une dépense est lancée sur A1.
     $this->m->depense($ptba, '1000000');
-    $avant = compteurs();
-    refuse(fn () => $service->importer($import, $u), 'a changé');
-    expect(compteurs())->toBe($avant)->and(implode(' ', $import->fresh()->rapport['erreurs_globales']))->toContain('Activité A1 absente du fichier');
+    $service->importer($import, $u);
+    $v = $ptba->fresh()->versionCourante();
+    expect(M\ElementVersion::where('ptba_version_id', $v->id)->whereIn('code', ['A1', 'C1', 'AI'])->count())->toBe(3)
+        ->and(implode(' ', $import->fresh()->rapport['erreurs_globales']))->toContain('Activité A1 absente du fichier');
 });
 
 it('exporte un PTBA en Excel puis le réimporte à l\'identique dans un PTBA vide', function () {

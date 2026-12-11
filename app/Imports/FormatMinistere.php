@@ -2,6 +2,7 @@
 
 namespace App\Imports;
 
+use App\Models\ElementVersion;
 use App\Models\Ptba;
 use App\Models\SourceFinancement;
 use App\Support\Argent;
@@ -15,7 +16,8 @@ use Illuminate\Support\Collection;
  *
  * Chaque ligne est traduite dans le format détaillé de l'import (ImportPtbaService::COLONNES), qui applique
  * ensuite tous ses contrôles et règles métier :
- * - « Résultat » est un niveau de présentation : il n'est pas importé, ses activités vont dans la composante ;
+ * - « Résultat » devient une sous-composante de la composante (code « R<numéro> ») et reçoit ses activités ; une
+ *   activité déjà placée directement dans la composante (import antérieur) y reste, un import ne déplace rien ;
  * - une activité donne une ligne budgétaire « L<numéro> » avec un crédit par source non nulle ;
  * - chaque indicateur (une ligne de texte de la cellule) devient un résultat attendu chiffré ;
  * - les mois cochés donnent le début et la fin de l'activité ; résultats et acteurs vont dans sa description.
@@ -98,6 +100,15 @@ class FormatMinistere
         $correspondance = collect($carte['sources'])->map(fn ($entete) => self::source($entete, $sources));
         $annee = (int) $ptba->date_debut->format('Y');
         $composante = '';
+        $sousComposante = '';
+        $enAttente = null; // sous-composante écrite à sa première activité
+        $placees = $this->placesActuelles($ptba);
+        $ecrireEnAttente = function () use (&$enAttente, &$rangs) {
+            if ($enAttente !== null && ! $enAttente['ecartee']) {
+                $rangs[] = $enAttente['rang'];
+            }
+            $enAttente = null;
+        };
         $totalActivites = '0.00';
         $totalFichier = null;
 
@@ -124,11 +135,29 @@ class FormatMinistere
             }
             [$niveau, $numeroElement, $intitule] = self::lireLibelle($texte);
 
+            if ($niveau !== 'activite' && $niveau !== null) {
+                $ecrireEnAttente();
+                $sousComposante = '';
+            }
             if ($niveau === 'composante') {
                 $composante = $codeSaisi !== '' ? $codeSaisi : 'C'.($numeroElement ?? $numero);
                 $rangs[] = ['numero' => $numero, 'valeurs' => ['niveau' => 'Composante', 'code' => $composante, 'libelle' => $intitule]];
+            } elseif ($niveau === 'resultat') {
+                $sousComposante = $codeSaisi !== '' ? $codeSaisi : 'R'.($numeroElement ?? $numero);
+                $enAttente = ['ecartee' => false, 'rang' => ['numero' => $numero,
+                    'valeurs' => ['niveau' => 'Composante', 'code' => $sousComposante, 'parent' => $composante, 'libelle' => mb_substr($intitule, 0, 255)]]];
             } elseif ($niveau === 'activite') {
                 $code = $codeSaisi !== '' ? $codeSaisi : 'A'.($numeroElement ?? $numero);
+                $parent = $sousComposante !== '' ? $sousComposante : $composante;
+                if ($sousComposante !== '' && ($placees[$code] ?? null) === $composante) {
+                    $parent = $composante;
+                    if ($enAttente !== null) {
+                        $enAttente['ecartee'] = true;
+                    }
+                } elseif ($enAttente !== null) {
+                    $enAttente['ecartee'] = false;
+                    $ecrireEnAttente();
+                }
                 $anomalies = [];
                 $credits = [];
                 foreach ($montants as $i => $brut) {
@@ -150,7 +179,7 @@ class FormatMinistere
                     $anomalies[] = 'Budget prévisionnel ('.Argent::format($prevu).') différent de la somme des financements ('.Argent::format($cout).').';
                 }
                 [$debut, $fin] = $this->periode(array_map($cel, $carte['mois']), $annee);
-                $rangs[] = ['numero' => $numero, 'valeurs' => ['niveau' => 'Activité', 'code' => $code, 'parent' => $composante, 'libelle' => $intitule,
+                $rangs[] = ['numero' => $numero, 'valeurs' => ['niveau' => 'Activité', 'code' => $code, 'parent' => $parent, 'libelle' => $intitule,
                     'debut' => $debut, 'fin' => $fin, 'description' => $this->description($cel($carte['resultats']), $carte['acteurs'], $cel), 'anomalie' => implode(' ', $anomalies)]];
                 foreach ($credits as $source => $montant) {
                     $rangs[] = ['numero' => $numero, 'valeurs' => ['niveau' => 'Ligne budgétaire', 'code' => 'L'.(str_starts_with($code, 'A') ? substr($code, 1) : '-'.$code),
@@ -166,11 +195,21 @@ class FormatMinistere
             }
         }
 
+        $ecrireEnAttente();
         if ($totalFichier !== null && ! Argent::egal($totalFichier, $totalActivites)) {
             $controles[] = 'Total général du fichier ('.Argent::format($totalFichier).') différent de la somme des activités lues ('.Argent::format($totalActivites).').';
         }
 
         return ['rangs' => $rangs, 'controles' => array_values(array_unique($controles))];
+    }
+
+    /** @return array<string, string> code de chaque élément du PTBA => code de son parent actuel */
+    private function placesActuelles(Ptba $ptba): array
+    {
+        $noeuds = ElementVersion::where('ptba_version_id', $ptba->versionCourante()->id)->get();
+        $codes = $noeuds->pluck('code', 'ptba_element_id');
+
+        return $noeuds->mapWithKeys(fn ($n) => [$n->code => (string) ($codes[$n->parent_element_id] ?? '')])->all();
     }
 
     /** « Activité 2.1.1 : Création… » → ['activite', '2.1.1', 'Création…'] */

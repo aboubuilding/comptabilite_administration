@@ -204,6 +204,7 @@ Route::middleware('auth')->group(function () {
             Route::post('imports', [C\ImportController::class, 'televerser'])->name('imports.store');
             Route::get('imports/{import}', [C\ImportController::class, 'show'])->name('imports.show');
             Route::post('imports/{import}/valider', [C\ImportController::class, 'valider'])->name('imports.valider');
+            Route::get('imports/{import}/rejets', [C\ImportController::class, 'rejets'])->name('imports.rejets');
         });
         Route::middleware('can:audit.consulter')->group(function () {
             Route::get('audit', [C\AuditController::class, 'index'])->name('audit.index');

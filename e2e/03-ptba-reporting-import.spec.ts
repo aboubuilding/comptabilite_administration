@@ -173,7 +173,7 @@ test('les états s\'exportent en Excel et en PDF', async ({ browser }) => {
     }
 });
 
-test('l\'import d\'un fichier erroné n\'écrit rien et détaille les erreurs', async ({ browser }) => {
+test('l\'import signale ce qu\'il conserve et reste possible', async ({ browser }) => {
     const page = await profil(browser, 'comptable@demo.test');
     await page.goto('/imports');
     const [modele] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Modèle détaillé' }).click()]);
@@ -184,9 +184,9 @@ test('l\'import d\'un fichier erroné n\'écrit rien et détaille les erreurs', 
     await fenetre.getByLabel('Classeur .xlsx (5 Mo)').setInputFiles(chemin);
     await fenetre.getByRole('button', { name: 'Contrôler le fichier' }).click();
     // Le modèle ne reprend pas les activités du PTBA qui portent des dépenses : elles ne peuvent pas être retirées.
-    await expect(page.locator('.alert-danger').filter({ hasText: 'absente du fichier' }).first()).toContainText('dépenses y sont rattachées');
-    await expect(page.getByTestId('retraits')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Importer dans le PTBA' })).toHaveCount(0);
+    await expect(page.locator('.alert-warning').filter({ hasText: 'absente du fichier' }).first()).toContainText('dépenses y sont rattachées');
+    await expect(page.getByTestId('previsualisation')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Importer dans le PTBA' })).toBeVisible();
 });
 
 test('le suivi physique enregistre une réalisation', async ({ browser }) => {

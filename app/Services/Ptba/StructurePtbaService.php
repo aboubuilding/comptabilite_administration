@@ -58,6 +58,7 @@ class StructurePtbaService
             if ($this->differe > 0) {
                 return $resultat;
             }
+            $v->refresh(); // une écriture groupée a pu changer le budget total
             if ($erreurs = $this->coherence->planchers($v)) {
                 throw new RegleMetier($erreurs[0], $erreurs);
             }

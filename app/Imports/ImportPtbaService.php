@@ -35,8 +35,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Row;
 use OpenSpout\Reader\XLSX\Options;
 use OpenSpout\Reader\XLSX\Reader;
+use OpenSpout\Writer\XLSX\Writer;
 
 /**
  * Import d'un PTBA. Deux formats sont reconnus :
@@ -47,10 +49,15 @@ use OpenSpout\Reader\XLSX\Reader;
  * Une composante sans répartition dans le fichier reçoit le cumul de ses activités, réparti par source.
  * Réimport (lot 4) : le fichier décrit tout le PTBA. Chaque élément est reconnu par son code : créé s'il est nouveau,
  * mis à jour s'il a changé ; un élément du PTBA absent du fichier est retiré, sauf s'il porte déjà une exécution
- * (l'import est alors refusé). Rien n'est écrit avant « Importer », et l'import est tout ou rien.
+ * (il est alors conservé). Rien n'est écrit avant « Importer ».
+ * Import partiel (décision du 2026-12-10) : une erreur n'empêche pas l'import. Les lignes valides sont écrites, les
+ * autres sont listées avec leur motif ; les lignes qui dépendent d'une ligne rejetée le sont aussi. Les plafonds
+ * restent bloquants, élément par élément. Tant qu'une ligne est rejetée, rien n'est retiré du PTBA.
  */
 class ImportPtbaService
 {
+    use EcritureParUnites;
+
     public const MAX_LIGNES = 2000;
 
     /** colonne => intitulé dans le fichier */
@@ -199,6 +206,27 @@ class ImportPtbaService
         return $import->refresh();
     }
 
+    public function classeurRejets(Import $import): string
+    {
+        $chemin = tempnam(sys_get_temp_dir(), 'rejets').'.xlsx';
+        $classeur = new Writer;
+        $classeur->openToFile($chemin);
+        $texte = fn (array $valeurs) => new Row(array_map(fn ($v) => new Cell\StringCell((string) $v, null), $valeurs));
+        $classeur->addRow($texte(['Ligne Excel', 'Résultat', 'Niveau', 'Code', 'Code parent', 'Intitulé', 'Source', 'Montant', 'Motif']));
+        foreach ($import->lignes()->get() as $l) {
+            $d = $l->donnees ?? [];
+            $motifs = ! empty($l->erreurs) ? $l->erreurs : ($d['reserves'] ?? []);
+            if ($motifs === []) {
+                continue;
+            }
+            $classeur->addRow($texte([$l->numero, ! empty($l->erreurs) ? 'Rejetée' : 'Importée avec réserve', $d['niveau'] ?? '', $d['code'] ?? '', $d['parent'] ?? '',
+                $d['libelle'] ?? '', $d['source'] ?? '', ($d['montant'] ?? '') ?: ($d['budget'] ?? ''), implode(' ', $motifs)]));
+        }
+        $classeur->close();
+
+        return $chemin;
+    }
+
     private static function date(string $v): ?string
     {
         if ($v === '') {
@@ -215,7 +243,7 @@ class ImportPtbaService
     }
 
     /** Lecture et contrôle ligne par ligne, puis essai à blanc qui applique toutes les règles métier. */
-    public function analyser(Import $import, bool $majBudget, User $user): void
+    public function analyser(Import $import, bool $majBudget, User $user, ?array $retraitsPrevus = null, bool $essaiABlanc = true): void
     {
         $ptba = $import->ptba;
         $version = $this->exigerCible($ptba, $user);
@@ -243,16 +271,24 @@ class ImportPtbaService
 
         $vus = [];
         $signatures = [];
+        $rejets = [];
         foreach ($lignes as $l) {
             $d = $donnees[$l->id];
             $erreurs = [];
+            $reserves = [];
             $type = $d['type'];
             $requis = fn (string ...$champs) => collect($champs)->filter(fn ($c) => $d[$c] === '')->each(function ($c) use (&$erreurs) {
                 $erreurs[] = self::COLONNES[$c].' : valeur obligatoire.';
             });
             if ($d[self::ANOMALIE] !== '') {
-                $erreurs[] = $d[self::ANOMALIE];
+                // Format ministère : l'élément reste importé quand il est identifiable.
+                if ($d['code'] === '') {
+                    $erreurs[] = $d[self::ANOMALIE];
+                } else {
+                    $reserves[] = $d[self::ANOMALIE];
+                }
             }
+            $actuel = $type === 'activite' ? $existants->get($d['code']) : null;
             foreach (['code' => 40, 'parent' => 40, 'libelle' => 255, 'unite' => 60, 'description' => 5000] as $champ => $max) {
                 if (mb_strlen($d[$champ]) > $max) {
                     $erreurs[] = self::COLONNES[$champ].' : texte trop long.';
@@ -266,19 +302,35 @@ class ImportPtbaService
             }
             $debut = self::date($d['debut']);
             $fin = self::date($d['fin']);
+            $periode = null;
             if ($type !== 'marche' && ($debut === 'invalide' || $fin === 'invalide')) {
-                $erreurs[] = 'Date invalide (jj/mm/aaaa).';
+                $periode = 'Date invalide (jj/mm/aaaa).';
             } elseif (in_array($type, ['activite', 'tdr'], true) && (($debut && ($debut < $ptba->date_debut->toDateString() || $debut > $ptba->date_fin->toDateString()))
                 || ($fin && ($fin > $ptba->date_fin->toDateString() || ($debut && $fin < $debut))))) {
-                $erreurs[] = 'Période hors de la période du PTBA.';
+                $periode = 'Période hors de la période du PTBA.';
             }
             $d['debut_n'] = $debut === 'invalide' ? null : $debut;
             $d['fin_n'] = $fin === 'invalide' ? null : $fin;
+            if ($periode !== null) {
+                if ($type === 'activite') {
+                    $reserves[] = $periode.' Dates non reprises.';
+                    $d['debut_n'] = $actuel?->date_debut?->toDateString();
+                    $d['fin_n'] = $actuel?->date_fin?->toDateString();
+                } else {
+                    $erreurs[] = $periode;
+                }
+            }
             $d['responsable_id'] = null;
             if ($d['responsable'] !== '' && in_array($type, ['activite', 'tdr'], true)) {
                 $d['responsable_id'] = $utilisateurs->get(Str::lower($d['responsable']))?->id;
                 if (! $d['responsable_id']) {
-                    $erreurs[] = 'Responsable « '.$d['responsable'].' » introuvable dans l\'organisation.';
+                    $message = 'Responsable « '.$d['responsable'].' » introuvable dans l\'organisation.';
+                    if ($type === 'activite') {
+                        $reserves[] = $message.' Responsable non repris.';
+                        $d['responsable_id'] = $actuel?->responsable_id;
+                    } else {
+                        $erreurs[] = $message;
+                    }
                 }
             }
 
@@ -309,7 +361,8 @@ class ImportPtbaService
                     if ($v !== '') {
                         $x = Argent::normaliser($v);
                         if ($x === null || Argent::cmp($x, 0) < 0) {
-                            $erreurs[] = self::COLONNES['m'.$m].' : « '.$v.' » n\'est pas un montant positif.';
+                            $reserves[] = self::COLONNES['m'.$m].' : « '.$v.' » n\'est pas un montant positif. Programmation non reprise.';
+                            $d['mois_invalide'] = true;
                         } elseif (Argent::positif($x)) {
                             $d['mois_n'][$m] = $x;
                         }
@@ -365,72 +418,195 @@ class ImportPtbaService
                     $signatures[$d['code']] ??= $signature;
                 }
             }
+            if ($d['mois_invalide'] ?? false) {
+                $d['mois_n'] = $etat['programmes'][$d['code']] ?? [];
+            }
+            $d['reserves'] = $reserves;
             $donnees[$l->id] = $d;
-            $l->update(['donnees' => $d, 'erreurs' => $erreurs]);
+            if ($erreurs !== []) {
+                $rejets[$l->id] = $erreurs;
+            }
         }
 
-        // Ce que fera l'import : état de chaque ligne, retraits et leurs empêchements.
-        $plan = $this->plan(collect($donnees)->filter(fn ($x) => $x['type'] !== null), $etat);
+        $rejets = $this->controlerEnsemble($donnees, $etat, $rejets);
+        foreach ($donnees as $id => $d) {
+            $donnees[$id]['valide'] = ! isset($rejets[$id]) && $d['type'] !== null;
+        }
+
+        // Ce que fera l'import : état de chaque ligne, retraits et éléments conservés.
+        $valides = collect($donnees)->where('valide', true);
+        $plan = $this->plan($valides, $etat, $rejets !== []);
+        if ($retraitsPrevus !== null) {
+            // Entre la prévisualisation et l'import, on ne retire jamais un élément qui n'a pas été annoncé.
+            $plan['retraits'] = $plan['retraits']->filter(fn ($n) => in_array($n->code, $retraitsPrevus, true));
+            $annonces = array_column($import->rapport['resultats_retires'] ?? [], 'id');
+            $plan['resultats_retires'] = array_values(array_filter($plan['resultats_retires'], fn ($r) => in_array($r['indicateur']->id, $annonces, true)));
+        }
         foreach ($lignes as $l) {
-            [$etatLigne, $changements] = $this->comparer($donnees[$l->id], $etat, $plan, $avecMois);
-            $l->update(['donnees' => array_merge($donnees[$l->id], ['etat' => $etatLigne, 'changements' => $changements])]);
+            $d = $donnees[$l->id];
+            [$etatLigne, $changements] = $d['valide'] ? $this->comparer($d, $etat, $plan, $avecMois) : [null, []];
+            $l->update(['donnees' => array_merge($d, ['etat' => $etatLigne, 'changements' => $changements]), 'erreurs' => $rejets[$l->id] ?? []]);
+        }
+        $import->update(['rapport' => ['maj_budget' => $majBudget, 'avec_rejets' => $rejets !== [], 'budget_actuel' => $version->budget_total,
+            'retraits' => $plan['retraits']->map(fn ($n) => ['niveau' => self::NIVEAUX[$n->element->type] ?? $n->element->type, 'code' => $n->code, 'libelle' => $n->libelle])->values()->all(),
+            'resultats_retires' => array_map(fn ($r) => ['activite' => $r['activite'], 'libelle' => $r['indicateur']->libelle, 'id' => $r['indicateur']->id], $plan['resultats_retires'])]]);
+
+        // Essai à blanc : les plafonds, droits et règles métier sont appliqués puis tout est annulé. Au moment
+        // d'importer, il est inutile : l'écriture réelle dit elle-même ce qu'elle refuse.
+        $essai = ['rejets' => [], 'reserves' => [], 'avis' => []];
+        if ($essaiABlanc) {
+            DB::beginTransaction();
+            try {
+                $essai = $this->appliquer($import->refresh(), $user);
+            } finally {
+                DB::rollBack();
+            }
+        }
+        $this->conclure($import->refresh(), $essai, array_merge($import->controles ?? [], $plan['avis']));
+    }
+
+    /**
+     * Contrôles qui portent sur plusieurs lignes, puis rejet en cascade de ce qui dépend d'une ligne rejetée. Les
+     * montants d'un élément existant dont une ligne est rejetée restent tels quels (« gele »).
+     */
+    private function controlerEnsemble(array &$donnees, array $etat, array $rejets): array
+    {
+        $tout = collect($donnees);
+        foreach ($tout->where('type', 'ligne')->reject(fn ($x, $id) => isset($rejets[$id]))->groupBy('code', true) as $code => $groupe) {
+            $finance = Argent::somme($groupe->pluck('montant_n'));
+            $cout = $groupe->first()['budget_n'] ?? $finance;
+            if (Argent::superieur($finance, $cout)) {
+                foreach ($groupe->keys() as $id) {
+                    $rejets[$id] = ["Ligne $code : les financements (".Argent::format($finance).') dépassent le coût prévu ('.Argent::format($cout).').'];
+                }
+            }
+        }
+        foreach ($tout->where('type', 'composante')->reject(fn ($x, $id) => isset($rejets[$id])) as $c) {
+            $parts = $tout->where('type', 'part')->where('parent', $c['code'])->reject(fn ($x, $id) => isset($rejets[$id]));
+            $somme = Argent::somme($parts->pluck('montant_n'));
+            if ($c['budget_n'] !== null && $parts->isNotEmpty() && ! Argent::egal($c['budget_n'], $somme)) {
+                foreach ($parts->keys() as $id) {
+                    $rejets[$id] = ['Composante '.$c['code'].' : sa répartition par source ('.Argent::format($somme).') diffère de son budget ('.Argent::format($c['budget_n']).').'];
+                }
+            }
         }
 
+        // Composantes qui se référencent en boucle : aucune ne mène à la racine.
+        $declarees = $tout->where('type', 'composante')->reject(fn ($x, $id) => isset($rejets[$id]));
+        $parents = $declarees->pluck('parent', 'code');
+        foreach ($declarees as $id => $c) {
+            $vus = [];
+            for ($code = $c['code']; $parents->has($code) && ! $etat['noeuds']->has($code); $code = $parents[$code]) {
+                if (isset($vus[$code])) {
+                    $rejets[$id] = ['Les composantes se référencent en boucle.'];
+                    break;
+                }
+                $vus[$code] = true;
+            }
+        }
+
+        do {
+            $nouveau = false;
+            $elements = $tout->whereIn('type', ['composante', 'activite']);
+            $acceptes = $elements->reject(fn ($x, $id) => isset($rejets[$id]))->pluck('code')->flip();
+            $refuses = $elements->pluck('code')->reject(fn ($c) => isset($acceptes[$c]) || $c === '')->flip();
+            foreach ($tout as $id => $x) {
+                if (! isset($rejets[$id]) && $x['parent'] !== '' && isset($refuses[$x['parent']])) {
+                    $rejets[$id] = ['Rejetée : « '.$x['parent'].' », dont elle dépend, est rejeté.'];
+                    $nouveau = true;
+                }
+            }
+        } while ($nouveau);
+
+        foreach ([['ligne', 'activite'], ['part', 'composante']] as [$type, $niveau]) {
+            $geles = $tout->where('type', $type)->filter(fn ($x, $id) => isset($rejets[$id]) && $etat['noeuds']->has($x['parent']))->pluck('parent')->flip();
+            foreach ($tout->where('type', $niveau) as $id => $x) {
+                if (isset($geles[$x['code']])) {
+                    $donnees[$id]['gele'] = true;
+                    $donnees[$id]['reserves'][] = 'Montants conservés tels quels : une ligne de financement de cet élément est rejetée.';
+                }
+            }
+        }
+
+        return $rejets;
+    }
+
+    /** @return Collection<int, array> lignes retenues après les contrôles, par identifiant de ligne */
+    private static function lignesValides(Import $import): Collection
+    {
+        return $import->lignes()->get()->mapWithKeys(fn ($l) => [$l->id => $l->donnees])->filter(fn ($x) => $x['valide'] ?? false);
+    }
+
+    /**
+     * Écrit les lignes retenues : d'un bloc si tout passe (ce qui permet de baisser un montant pour en relever un
+     * autre), sinon élément par élément.
+     */
+    private function appliquer(Import $import, User $user): array
+    {
+        $d = self::lignesValides($import);
+        if ($d->isEmpty()) {
+            return ['rejets' => [], 'reserves' => [], 'avis' => []];
+        }
+        try {
+            DB::transaction(fn () => $this->ecrire($import, $d, $user));
+
+            return ['rejets' => [], 'reserves' => [], 'avis' => []];
+        } catch (RegleMetier $e) {
+            return $this->parUnites($import, $d, $user);
+        }
+    }
+
+    /** Reporte sur les lignes ce que l'écriture a refusé, puis établit le rapport. */
+    private function conclure(Import $import, array $essai, array $avis): void
+    {
+        foreach ($import->lignes()->get() as $l) {
+            if (isset($essai['rejets'][$l->id])) {
+                $l->update(['erreurs' => [$essai['rejets'][$l->id]], 'donnees' => array_merge($l->donnees, ['etat' => null, 'changements' => []])]);
+            }
+            if (isset($essai['reserves'][$l->id])) {
+                $l->update(['donnees' => array_merge($l->donnees, ['reserves' => [...($l->donnees['reserves'] ?? []), $essai['reserves'][$l->id]]])]);
+            }
+        }
         $lignes = $import->lignes()->get();
-        $globales = array_merge($import->controles ?? [], $plan['erreurs']);
+        $retenues = $lignes->filter(fn ($l) => empty($l->erreurs) && ($l->donnees['valide'] ?? false));
         $parSource = [];
         $couts = [];
-        foreach ($lignes->filter(fn ($l) => $l->donnees['type'] === 'ligne')->groupBy(fn ($l) => $l->donnees['code']) as $code => $groupe) {
-            $finance = Argent::somme($groupe->map(fn ($l) => $l->donnees['montant_n']));
-            $cout = $groupe->first()->donnees['budget_n'] ?? $finance;
-            $couts[$code] = $cout;
-            if (Argent::superieur($finance, $cout)) {
-                $globales[] = "Ligne $code : les financements (".Argent::format($finance).') dépassent le coût prévu ('.Argent::format($cout).').';
-            }
+        foreach ($retenues->filter(fn ($l) => $l->donnees['type'] === 'ligne')->groupBy(fn ($l) => $l->donnees['code']) as $code => $groupe) {
+            $couts[$code] = $groupe->first()->donnees['budget_n'] ?? Argent::somme($groupe->map(fn ($l) => $l->donnees['montant_n']));
             foreach ($groupe as $l) {
                 $s = Str::upper($l->donnees['source']);
                 $parSource[$s] = Argent::plus($parSource[$s] ?? '0', $l->donnees['montant_n']);
             }
         }
         ksort($parSource);
-        $nombre = $lignes->sum(fn ($l) => count($l->erreurs ?? []));
-        $import->update(['rapport' => ['erreurs_globales' => $globales, 'nombre_erreurs' => 0, 'total_finance' => Argent::somme($parSource), 'total_cout' => Argent::somme($couts),
-            'par_source' => $parSource, 'maj_budget' => $majBudget, 'budget_actuel' => $version->budget_total,
+        $import->update(['statut' => $retenues->isEmpty() ? 'en_erreur' : 'pret', 'rapport' => array_merge($import->rapport, [
+            'erreurs_globales' => array_values(array_unique([...$avis, ...$essai['avis']])),
+            'nombre_erreurs' => $lignes->filter(fn ($l) => ! empty($l->erreurs))->count(),
+            'nombre_valides' => $retenues->count(),
+            'total_finance' => Argent::somme($parSource), 'total_cout' => Argent::somme($couts), 'par_source' => $parSource,
             'compte' => $lignes->countBy(fn ($l) => $l->donnees['type'] ?? 'inconnu')->all(),
-            'etats' => $lignes->filter(fn ($l) => isset(self::ETATS[$l->donnees['etat'] ?? '']))->countBy(fn ($l) => $l->donnees['etat'])->all(),
-            'retraits' => $plan['retraits']->map(fn ($n) => ['niveau' => self::NIVEAUX[$n->element->type] ?? $n->element->type, 'code' => $n->code, 'libelle' => $n->libelle])->values()->all(),
-            'resultats_retires' => array_map(fn ($r) => ['activite' => $r['activite'], 'libelle' => $r['indicateur']->libelle], $plan['resultats_retires'])]]);
-
-        // Essai à blanc : enveloppes, droits et règles métier sont appliqués puis tout est annulé.
-        if ($nombre === 0 && $globales === []) {
-            DB::beginTransaction();
-            try {
-                $this->ecrire($import->refresh(), $user);
-            } catch (RegleMetier $e) {
-                $globales[] = $e->getMessage();
-            } finally {
-                DB::rollBack();
-            }
-        }
-        $rapport = $import->refresh()->rapport;
-        $import->update(['statut' => $nombre || $globales ? 'en_erreur' : 'pret', 'rapport' => array_merge($rapport, ['erreurs_globales' => $globales, 'nombre_erreurs' => $nombre + count($globales)])]);
+            'etats' => $retenues->filter(fn ($l) => isset(self::ETATS[$l->donnees['etat'] ?? '']))->countBy(fn ($l) => $l->donnees['etat'])->all(),
+        ])]);
     }
 
     public function importer(Import $import, User $user): void
     {
         $this->exigerCible($import->ptba, $user);
-        RegleMetier::si($import->statut !== 'pret', 'Corrigez les erreurs du fichier avant d\'importer.');
+        RegleMetier::si($import->statut === 'importe', 'Ce fichier a déjà été importé.');
+        RegleMetier::si($import->statut !== 'pret', 'Aucune ligne de ce fichier ne peut être importée.');
         // Revérification au dernier moment : le PTBA a pu changer depuis la prévisualisation.
-        $this->analyser($import, (bool) $import->rapport['maj_budget'], $user);
+        $this->analyser($import, (bool) $import->rapport['maj_budget'], $user, array_column($import->rapport['retraits'] ?? [], 'code'), essaiABlanc: false);
         $import->refresh();
-        RegleMetier::si($import->statut !== 'pret', 'Le PTBA a changé depuis la prévisualisation : consultez les nouvelles erreurs.');
+        RegleMetier::si($import->statut !== 'pret', 'Aucune ligne de ce fichier ne peut plus être importée : consultez la liste des rejets.');
 
         DB::transaction(function () use ($import, $user) {
             $verrou = Import::whereKey($import->id)->lockForUpdate()->first();
             RegleMetier::si($verrou->statut !== 'pret', 'Ce fichier a déjà été importé.');
-            $this->ecrire($import, $user);
-            $verrou->update(['statut' => 'importe', 'importe_le' => now()]);
-            Journal::tracer('import', $import->ptba, null, ['fichier' => $import->nom_fichier, 'lignes' => $import->lignes()->count(), 'total' => $import->rapport['total_finance']]);
+            $this->conclure($import, $this->appliquer($import, $user), $import->rapport['erreurs_globales']);
+            $import->refresh();
+            $verrou->refresh()->update(['statut' => 'importe', 'importe_le' => now()]);
+            Journal::tracer('import', $import->ptba, null, ['fichier' => $import->nom_fichier, 'lignes' => $import->rapport['nombre_valides'],
+                'rejetees' => $import->rapport['nombre_erreurs'], 'total' => $import->rapport['total_finance']]);
         });
     }
 
@@ -529,9 +705,12 @@ class ImportPtbaService
      * Ce que l'import fera, calculé une seule fois pour la prévisualisation et l'écriture : budgets des activités,
      * enveloppe et répartition de chaque composante, éléments et résultats retirés.
      */
-    private function plan(Collection $d, array $etat): array
+    private function plan(Collection $d, array $etat, bool $avecRejets): array
     {
         $budgets = $this->budgetsParActivite($d);
+        foreach ($d->where('type', 'activite')->where('gele', true) as $a) {
+            $budgets[$a['code']] = $etat['budgets'][$a['code']] ?? ['cout' => '0.00', 'credits' => []];
+        }
         $sources = SourceFinancement::get()->mapWithKeys(fn ($s) => [Str::upper($s->code) => $s->id]);
         $partsFichier = [];
         foreach ($d->where('type', 'part') as $p) {
@@ -558,16 +737,17 @@ class ImportPtbaService
         };
         $enveloppe = $this->enveloppesCalculees($d);
         $composantes = [];
-        $erreurs = [];
         foreach ($d->where('type', 'composante') as $c) {
             $code = $c['code'];
+            if ($c['gele'] ?? false) {
+                $composantes[$code] = ['budget' => Argent::str((string) ($etat['noeuds'][$code]->budget ?? '0')), 'parts' => $etat['parts'][$code] ?? [], 'gele' => true];
+
+                continue;
+            }
             if (isset($partsFichier[$code])) {
                 // Répartition écrite dans le fichier : le budget en est la somme.
                 $parts = array_filter($partsFichier[$code], fn ($m) => Argent::positif($m));
                 $budget = Argent::somme($parts);
-                if ($c['budget_n'] !== null && ! Argent::egal($c['budget_n'], $budget)) {
-                    $erreurs[] = "Composante $code : sa répartition par source (".Argent::format($budget).') diffère de son budget ('.Argent::format($c['budget_n']).').';
-                }
             } else {
                 // Sinon : une composante existante non répartie le reste ; une répartition existante est gardée si
                 // elle égale encore l'enveloppe ; à défaut (et pour une nouvelle composante), le cumul de ses
@@ -586,43 +766,116 @@ class ImportPtbaService
             $composantes[$code] = ['budget' => $budget, 'parts' => $parts];
         }
 
-        // Éléments du PTBA absents du fichier : retirés, sauf ce qui porte déjà une exécution.
+        // Éléments du PTBA absents du fichier : retirés, sauf ce qui porte déjà une exécution. Tant que des lignes sont
+        // rejetées, le fichier n'est pas fiable pour retirer quoi que ce soit.
         $declares = $d->whereIn('type', ['composante', 'activite'])->pluck('code')->flip();
-        $retraits = $etat['noeuds']->reject(fn ($n, $code) => isset($declares[$code]));
-        foreach ($retraits as $code => $n) {
-            if ($n->element->type === TypeElement::Activite->value) {
+        $avis = [];
+        $absents = $etat['noeuds']->reject(fn ($n, $code) => isset($declares[$code]));
+        if ($avecRejets) {
+            if ($absents->isNotEmpty()) {
+                $avis[] = 'Aucun élément n\'est retiré du PTBA tant que des lignes sont rejetées.';
+            }
+
+            return ['budgets' => $budgets, 'composantes' => $composantes, 'retraits' => $absents->filter(fn () => false), 'resultats_retires' => [], 'avis' => $avis];
+        }
+        $gardes = [];
+        $cites = $d->pluck('parent')->filter()->flip();
+        foreach ($absents as $code => $n) {
+            if (isset($cites[$code])) {
+                $gardes[$code] = "« $code » est absent du fichier mais des lignes s'y rattachent : il est conservé.";
+            } elseif ($n->element->type === TypeElement::Activite->value) {
                 if (Operation::where('activite_element_id', $n->ptba_element_id)->exists()) {
-                    $erreurs[] = "Activité $code absente du fichier : des dépenses y sont rattachées, elle ne peut pas être retirée. Gardez-la dans le fichier.";
+                    $gardes[$code] = "Activité $code absente du fichier : des dépenses y sont rattachées, elle est conservée.";
                 } elseif (Tdr::where('activite_element_id', $n->ptba_element_id)->where('statut', 'actif')->exists()
                     || Marche::where('activite_element_id', $n->ptba_element_id)->whereNotIn('statut', ['annule', 'resilie'])->exists()) {
-                    $erreurs[] = "Activité $code absente du fichier : des TDR ou des marchés s'y appuient, elle ne peut pas être retirée. Gardez-la dans le fichier.";
+                    $gardes[$code] = "Activité $code absente du fichier : des TDR ou des marchés s'y appuient, elle est conservée.";
                 }
-            } elseif ($etat['noeuds']->contains(fn ($e) => $e->parent_element_id === $n->ptba_element_id && isset($declares[$e->code]))) {
-                $erreurs[] = "Composante $code absente du fichier alors qu'elle contient des éléments du fichier : ajoutez-la au fichier.";
             }
         }
-        foreach ($d->whereIn('type', ['composante', 'activite']) as $x) {
-            if ($x['parent'] !== '' && $retraits->has($x['parent'])) {
-                $erreurs[] = "« {$x['code']} » se place dans « {$x['parent']} », absent du fichier et donc retiré : ajoutez « {$x['parent']} » au fichier.";
+        $avis = array_values($gardes);
+        // Une composante qui contient un élément conservé l'est aussi.
+        foreach (array_keys($gardes) as $code) {
+            for ($x = $etat['noeuds'][$code]->parent_element_id; $x; $x = $etat['noeuds']->get($etat['codeDe'][$x] ?? '')?->parent_element_id) {
+                $gardes[$etat['codeDe'][$x]] ??= '';
             }
         }
+        $retraits = $absents->reject(fn ($n, $code) => isset($gardes[$code]));
+
         $resultatsRetires = [];
         foreach ($etat['resultats'] as $activite => $liste) {
             if (! isset($declares[$activite])) {
                 continue; // retirés avec leur activité
             }
-            $gardes = $d->where('type', 'resultat')->where('parent', $activite)->map(fn ($r) => self::cle($r['libelle']))->flip();
+            $repris = $d->where('type', 'resultat')->where('parent', $activite)->map(fn ($r) => self::cle($r['libelle']))->flip();
             foreach ($liste as $cle => $r) {
-                if (! isset($gardes[$cle])) {
+                if (isset($repris[$cle])) {
+                    continue;
+                }
+                if ($r['indicateur']->realisations()->whereNull('annule_le')->exists()) {
+                    $avis[] = "Résultat attendu « {$r['indicateur']->libelle} » de l'activité $activite absent du fichier : des réalisations y sont saisies, il est conservé.";
+                } else {
                     $resultatsRetires[] = ['activite' => $activite, 'indicateur' => $r['indicateur']];
-                    if ($r['indicateur']->realisations()->whereNull('annule_le')->exists()) {
-                        $erreurs[] = "Résultat attendu « {$r['indicateur']->libelle} » de l'activité $activite absent du fichier : des réalisations y sont saisies. Gardez-le dans le fichier.";
-                    }
                 }
             }
         }
 
-        return ['budgets' => $budgets, 'composantes' => $composantes, 'retraits' => $retraits, 'resultats_retires' => $resultatsRetires, 'erreurs' => $erreurs];
+        return ['budgets' => $budgets, 'composantes' => $composantes, 'retraits' => $retraits, 'resultats_retires' => $resultatsRetires, 'avis' => $avis];
+    }
+
+    /** Résultats attendus à retirer, limités à ceux qu'annonçait la prévisualisation. */
+    private function retraitsAutorises(array $plan, array $rapport): array
+    {
+        $annonces = array_column($rapport['resultats_retires'] ?? [], 'id');
+
+        return array_values(array_map(fn ($r) => $r['indicateur'], array_filter($plan['resultats_retires'], fn ($r) => in_array($r['indicateur']->id, $annonces, true))));
+    }
+
+    /** Éléments à retirer, annoncés à la prévisualisation : activités d'abord, puis composantes les plus profondes. */
+    private function noeudsARetirer(array $plan, array $etat, array $rapport): Collection
+    {
+        $profondeur = function (ElementVersion $n) use ($etat) {
+            $p = 0;
+            for ($x = $n->parent_element_id; $x; $x = $etat['noeuds']->get($etat['codeDe'][$x] ?? '')?->parent_element_id) {
+                $p++;
+            }
+
+            return $p;
+        };
+
+        $annonces = array_column($rapport['retraits'] ?? [], 'code');
+
+        return $plan['retraits']->filter(fn ($n) => in_array($n->code, $annonces, true))
+            ->sortByDesc(fn ($n) => [$n->element->type === TypeElement::Activite->value ? 1 : 0, $profondeur($n)]);
+    }
+
+    private function champsActivite(array $a): array
+    {
+        return ['code' => $a['code'], 'libelle' => $a['libelle'], 'date_debut' => $a['debut_n'], 'date_fin' => $a['fin_n'],
+            'responsable_id' => $a['responsable_id'], 'description' => ($a['description'] ?? '') ?: null];
+    }
+
+    private function activiteModifiee(ElementVersion $e, array $champs): bool
+    {
+        $actuels = ['libelle' => $e->libelle, 'date_debut' => $e->date_debut?->toDateString(), 'date_fin' => $e->date_fin?->toDateString(),
+            'responsable_id' => $e->responsable_id, 'description' => $e->description];
+
+        return array_diff_assoc(array_map('strval', array_slice($champs, 1)), array_map('strval', $actuels)) !== [];
+    }
+
+    private function ecrireResultat(PtbaVersion $v, array $r, array $ids, array $etat, User $user): void
+    {
+        $actuel = $etat['resultats'][$r['parent']][self::cle($r['libelle'])] ?? null;
+        if (! $actuel) {
+            $this->structure->enregistrerIndicateur($v, $ids[$r['parent']], ['libelle' => $r['libelle'], 'unite' => $r['unite'], 'cible' => $r['cible_n']], [], $user);
+        } elseif ($actuel['indicateur']->unite !== $r['unite'] || ! Argent::egal((string) $actuel['cible']->cible, $r['cible_n'])) {
+            $this->structure->enregistrerIndicateur($v, $ids[$r['parent']], ['libelle' => $actuel['indicateur']->libelle, 'unite' => $r['unite'], 'cible' => $r['cible_n'],
+                'poids' => (string) $actuel['indicateur']->poids, 'valeur_reference' => (string) $actuel['cible']->valeur_reference], $actuel['mois'], $user, $actuel['indicateur']);
+        }
+    }
+
+    private function creerTdr(Ptba $ptba, array $t, array $ids, User $user): void
+    {
+        $this->tdrs->creer($ptba, $ids[$t['parent']], ['titre' => $t['libelle'], 'montant' => $t['budget_n'], 'date_debut' => $t['debut_n'], 'date_fin' => $t['fin_n'], 'responsable_id' => $t['responsable_id']], $user);
     }
 
     /** État de chaque ligne (nouvelle, mise à jour, inchangée) et changements lisibles, pour la prévisualisation. */
@@ -711,34 +964,24 @@ class ImportPtbaService
      * Écritures par les services métier, groupées : les plafonds (planchers, enveloppes, sources, projet) ne sont
      * contrôlés qu'une fois, sur le PTBA final, ce qui permet de baisser un montant et d'en relever un autre.
      */
-    private function ecrire(Import $import, User $user): void
+    private function ecrire(Import $import, Collection $d, User $user): void
     {
         $ptba = $import->ptba()->first();
         $version = $ptba->versionCourante();
-        $d = $import->lignes()->get()->pluck('donnees')->filter(fn ($x) => ($x['type'] ?? null) !== null);
+        $rapport = $import->rapport;
         $avecMois = self::avecProgrammation($import);
-        $majBudget = (bool) $import->rapport['maj_budget'];
+        $majBudget = (bool) $rapport['maj_budget'];
 
-        $this->structure->enBloc($version, $user, function (PtbaVersion $v) use ($ptba, $d, $avecMois, $majBudget, $user) {
+        $this->structure->enBloc($version, $user, function (PtbaVersion $v) use ($ptba, $d, $avecMois, $majBudget, $user, $rapport) {
             $etat = $this->etatActuel($v);
-            $plan = $this->plan($d, $etat);
-            RegleMetier::si($plan['erreurs'] !== [], $plan['erreurs'][0] ?? '');
+            $plan = $this->plan($d, $etat, $rapport['avec_rejets'] ?? false);
             $ids = $etat['noeuds']->map(fn ($n) => $n->ptba_element_id)->all();
 
             // 1. Retraits : résultats attendus, activités, puis composantes, les plus profondes d'abord.
-            foreach ($plan['resultats_retires'] as $r) {
-                $this->structure->retirerIndicateur($v, $r['indicateur'], $user);
+            foreach ($this->retraitsAutorises($plan, $rapport) as $indicateur) {
+                $this->structure->retirerIndicateur($v, $indicateur, $user);
             }
-            $profondeur = function (ElementVersion $n) use ($etat) {
-                $p = 0;
-                for ($x = $n->parent_element_id; $x; $x = $etat['noeuds']->get($etat['codeDe'][$x] ?? '')?->parent_element_id) {
-                    $p++;
-                }
-
-                return $p;
-            };
-            $retraits = $plan['retraits']->sortByDesc(fn ($n) => [$n->element->type === TypeElement::Activite->value ? 1 : 0, $profondeur($n)]);
-            foreach ($retraits as $code => $n) {
+            foreach ($this->noeudsARetirer($plan, $etat, $rapport) as $code => $n) {
                 $this->structure->retirerElement($n, $user);
                 unset($ids[$code]);
             }
@@ -762,12 +1005,9 @@ class ImportPtbaService
 
             // 3. Activités : créées ou mises à jour (les autres champs de la fiche sont conservés).
             foreach ($d->where('type', 'activite') as $a) {
-                $champs = ['code' => $a['code'], 'libelle' => $a['libelle'], 'date_debut' => $a['debut_n'], 'date_fin' => $a['fin_n'],
-                    'responsable_id' => $a['responsable_id'], 'description' => ($a['description'] ?? '') ?: null];
+                $champs = $this->champsActivite($a);
                 if ($e = $etat['noeuds']->get($a['code'])) {
-                    $actuels = ['libelle' => $e->libelle, 'date_debut' => $e->date_debut?->toDateString(), 'date_fin' => $e->date_fin?->toDateString(),
-                        'responsable_id' => $e->responsable_id, 'description' => $e->description];
-                    if (array_diff_assoc(array_map('strval', array_slice($champs, 1)), array_map('strval', $actuels)) !== []) {
+                    if ($this->activiteModifiee($e, $champs)) {
                         $this->structure->modifierElement($e, $champs + ['ordre' => $e->ordre] + $e->only(['sans_cout', 'inscrit_pip', 'rubrique_pip_id']), $user);
                     }
                 } else {
@@ -787,6 +1027,9 @@ class ImportPtbaService
 
             // 5. Enveloppe et répartition par source de chaque composante.
             foreach ($plan['composantes'] as $code => $p) {
+                if ($p['gele'] ?? false) {
+                    continue;
+                }
                 $c = $noeud($code);
                 if ($p['parts'] !== []) {
                     $this->structure->definirFinancementComposante($c, $p['parts'], $user);
@@ -808,13 +1051,7 @@ class ImportPtbaService
 
             // 7. Résultats attendus : créés ou mis à jour (poids, référence et programmation physique conservés).
             foreach ($d->where('type', 'resultat') as $r) {
-                $actuel = $etat['resultats'][$r['parent']][self::cle($r['libelle'])] ?? null;
-                if (! $actuel) {
-                    $this->structure->enregistrerIndicateur($v, $ids[$r['parent']], ['libelle' => $r['libelle'], 'unite' => $r['unite'], 'cible' => $r['cible_n']], [], $user);
-                } elseif ($actuel['indicateur']->unite !== $r['unite'] || ! Argent::egal((string) $actuel['cible']->cible, $r['cible_n'])) {
-                    $this->structure->enregistrerIndicateur($v, $ids[$r['parent']], ['libelle' => $actuel['indicateur']->libelle, 'unite' => $r['unite'], 'cible' => $r['cible_n'],
-                        'poids' => (string) $actuel['indicateur']->poids, 'valeur_reference' => (string) $actuel['cible']->valeur_reference], $actuel['mois'], $user, $actuel['indicateur']);
-                }
+                $this->ecrireResultat($v, $r, $ids, $etat, $user);
             }
 
             // 8. Programmation financière, si le fichier la porte.
@@ -829,7 +1066,7 @@ class ImportPtbaService
             // 9. Nouveaux TDR (un TDR existant ne se modifie pas par import).
             foreach ($d->where('type', 'tdr') as $t) {
                 if (! isset($etat['tdrs'][$t['parent']][self::cle($t['libelle'])])) {
-                    $this->tdrs->creer($ptba, $ids[$t['parent']], ['titre' => $t['libelle'], 'montant' => $t['budget_n'], 'date_debut' => $t['debut_n'], 'date_fin' => $t['fin_n'], 'responsable_id' => $t['responsable_id']], $user);
+                    $this->creerTdr($ptba, $t, $ids, $user);
                 }
             }
         });
