@@ -1,20 +1,20 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, profil, test } from '../outils';
-import { CHAPITRES, ANNEXE_REGLES, ANNEXE_AIDE } from './contenu';
+import { GUIDES } from './contenu-profils';
 import type { Etape } from './contenu';
 
 /**
- * Génère « Guide de l'administrateur » : captures de l'application (données DÉMO) assemblées en PDF.
- * Résultat : resources/guides/guide-administrateur.pdf (téléchargé depuis Administration → Guide de l'administrateur).
+ * Génère les guides de l'administrateur, du comptable et du directeur : captures de l'application (données DÉMO),
+ * prises avec le compte du profil, assemblées en PDF. Résultat : resources/guides/guide-<profil>.pdf (menu « Aide »).
  * Relancer à chaque évolution notable de l'interface : npm run guide:pdf
  */
 
-const SORTIE = 'resources/guides/guide-administrateur.pdf';
 const DOSSIER = 'test-results/guide';
 
 async function aller(p: Page, e: Etape): Promise<void> {
-    await p.goto(e.url);
+    const reponse = await p.goto(e.url);
+    if (reponse && reponse.status() >= 400) throw new Error(`page refusée (${reponse.status()})`);
     await p.waitForLoadState('networkidle');
     if (e.premierLien) {
         await p.locator('main a, .container a, .container-fluid a').filter({ hasText: e.premierLien }).first().click();
@@ -32,16 +32,16 @@ async function aller(p: Page, e: Etape): Promise<void> {
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-test('génère le guide de l\'administrateur (PDF avec captures)', async ({ browser }) => {
-    const admin = await profil(browser, 'admin@demo.test');
-    mkdirSync(DOSSIER, { recursive: true });
+for (const guide of GUIDES) test(`génère le guide : ${guide.profil}`, async ({ browser }) => {
+    const admin = await profil(browser, guide.courriel);
+    mkdirSync(`${DOSSIER}/${guide.profil}`, { recursive: true });
     mkdirSync('resources/guides', { recursive: true });
     const echecs: string[] = [];
     let n = 0;
     const blocs: string[] = [];
     const sommaire: string[] = [];
 
-    for (const [i, c] of CHAPITRES.entries()) {
+    for (const [i, c] of guide.chapitres.entries()) {
         const num = i + 1;
         sommaire.push(`<li><a href="#c${num}">${num}. ${esc(c.titre)}</a></li>`);
         const figures: string[] = [];
@@ -52,7 +52,7 @@ test('génère le guide de l\'administrateur (PDF avec captures)', async ({ brow
                 const haut = await admin.evaluate(() => document.documentElement.scrollHeight);
                 const modale = (await admin.locator('.modal.show').count()) > 0;
                 const jpg = await admin.screenshot({ type: 'jpeg', quality: 80, fullPage: haut <= 1500 && !modale });
-                writeFileSync(`${DOSSIER}/${++n}.jpg`, jpg);
+                writeFileSync(`${DOSSIER}/${guide.profil}/${++n}.jpg`, jpg);
                 figures.push(`<figure><img src="data:image/jpeg;base64,${jpg.toString('base64')}"><figcaption>${esc(cap.legende)}</figcaption></figure>`);
             } catch (err) {
                 echecs.push(`${c.titre} › ${cap.legende} : ${(err as Error).message.split('\n')[0]}`);
@@ -87,20 +87,20 @@ figcaption { font-size: 9pt; color: #52606d; margin-top: 1.5mm; font-style: ital
 table { border-collapse: collapse; width: 100%; margin: 3mm 0; } td, th { border: 1px solid #cbd2d9; padding: 2mm 3mm; vertical-align: top; text-align: left; } th { background: #eef4ff; width: 32%; }
 .sommaire { page-break-after: always; } .sommaire ul { list-style: none; padding: 0; } .sommaire li { padding: 2mm 0; border-bottom: 1px dotted #cbd2d9; font-size: 11.5pt; } .sommaire a { color: #1f2933; text-decoration: none; }
 </style></head><body>
-<div class="couv"><h1>Guide de l'administrateur</h1><p>Plateforme PTBA et suivi budgétaire</p><p>Prendre en main l'application, de la mise en route au reporting</p><small>Captures réalisées sur les données de démonstration (« DÉMO ») — ${new Date().toLocaleDateString('fr-FR')}.</small></div>
+<div class="couv"><h1>${esc(guide.titre)}</h1><p>Plateforme PTBA et suivi budgétaire</p><p>${esc(guide.accroche)}</p><small>Captures réalisées sur les données de démonstration (« DÉMO ») — ${new Date().toLocaleDateString('fr-FR')}.</small></div>
 <div class="sommaire"><h2>Sommaire</h2><ul>${sommaire.join('')}<li><a href="#annexes">Annexes : règles de contrôle et dépannage</a></li></ul>
-<h3>Comment lire ce guide</h3><p>Chaque chapitre donne l'objectif, le pas à pas, les points à retenir puis les écrans. Les chapitres suivent l'ordre naturel d'une mise en service : paramétrer, planifier, exécuter, suivre, contrôler.</p></div>
+<h3>Comment lire ce guide</h3><p>Chaque chapitre donne l'objectif, le pas à pas, les points à retenir puis les écrans. Les chapitres suivent l'ordre naturel du travail.</p></div>
 ${blocs.join('\n')}
-<section class="chap" id="annexes"><h2><span>A</span> Annexes</h2><h3>Règles de contrôle de la plateforme</h3><table>${ANNEXE_REGLES.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table>
-<h3>Dépannage</h3><table>${ANNEXE_AIDE.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table></section>
+<section class="chap" id="annexes"><h2><span>A</span> Annexes</h2><h3>Règles de contrôle de la plateforme</h3><table>${guide.regles.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table>
+<h3>Dépannage</h3><table>${guide.aide.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table></section>
 </body></html>`;
 
     const rendu = await admin.context().newPage();
     await rendu.setContent(html, { waitUntil: 'load' });
     await rendu.pdf({
-        path: SORTIE, format: 'A4', printBackground: true, displayHeaderFooter: true,
+        path: `resources/guides/guide-${guide.profil}.pdf`, format: 'A4', printBackground: true, displayHeaderFooter: true,
         headerTemplate: '<span></span>',
-        footerTemplate: '<div style="width:100%;font-size:8px;color:#7b8794;padding:0 14mm;display:flex;justify-content:space-between"><span>Guide de l\'administrateur — Plateforme PTBA</span><span>Page <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>',
+        footerTemplate: `<div style="width:100%;font-size:8px;color:#7b8794;padding:0 14mm;display:flex;justify-content:space-between"><span>${guide.titre.replace('\'', '&#39;')} — Plateforme PTBA</span><span>Page <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`,
         margin: { top: '16mm', bottom: '18mm', left: '14mm', right: '14mm' },
     });
     expect(echecs, 'captures en échec').toEqual([]);

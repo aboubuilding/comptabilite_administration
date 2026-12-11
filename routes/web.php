@@ -39,6 +39,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('organisation')->group(function () {
         Route::get('tableau-de-bord', [C\TableauDeBordController::class, 'index'])->name('tableau-de-bord');
 
+        Route::get('guides/{profil}', [C\GuideController::class, 'telecharger'])->name('guide')->whereIn('profil', array_keys(C\GuideController::GUIDES));
+
         /* Administration */
         Route::prefix('administration')->name('admin.')->group(function () {
             Route::middleware('can:organisation.gerer')->group(function () {
@@ -46,7 +48,6 @@ Route::middleware('auth')->group(function () {
                 Route::put('organisation', [C\Admin\OrganisationController::class, 'update'])->name('organisation.update');
             });
             Route::get('logo', [C\Admin\OrganisationController::class, 'logo'])->name('organisation.logo');
-            Route::get('guide', [C\Admin\GuideController::class, 'telecharger'])->name('guide')->middleware('can:organisation.gerer');
             Route::resource('utilisateurs', C\Admin\UtilisateurController::class)->except(['show', 'destroy'])->parameters(['utilisateurs' => 'utilisateur'])->middleware('can:utilisateurs.gerer');
         });
 

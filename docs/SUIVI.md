@@ -456,3 +456,7 @@ Elles remplacent les points contraires du cahier des charges et de `CONCEPTION.m
 - Corrigé au passage : une écriture groupée contrôlait les plafonds avec l'ancien budget total du PTBA.
 - Gros fichier touchant un plafond (100 activités) : environ 20 s par étape mesurés en test.
 
+## Guides par profil (demande du 2026-12-11)
+- Guides du comptable et du directeur ajoutés, celui de l'administrateur régénéré ; menu « Aide », accès par permission
+  (`engagements.saisir`, `audit.consulter`, `organisation.gerer`) ; route `/guides/{profil}`.
+- À régénérer après la refonte de la saisie des dépenses.

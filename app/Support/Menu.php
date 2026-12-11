@@ -21,6 +21,7 @@ final class Menu
                     $hors = ($params['rattachement'] ?? null) === 'hors_ptba';
                     $actif = match (true) {
                         $route === 'referentiels.index' => request()->route('ref') === $params[0],
+                        $route === 'guide' => false,
                         $route === 'depenses.index' => request()->routeIs('depenses.index', 'depenses.show') && (request('rattachement') === 'hors_ptba') === $hors,
                         str_ends_with($route, '.index') => request()->routeIs(substr($route, 0, -5).'*'),
                         default => request()->routeIs($route),

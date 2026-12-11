@@ -58,6 +58,10 @@ return [
         ['Exercices budgétaires', 'referentiels.index', ['exercices'], 'exercices.gerer', 'calendar3'],
         ['Devises', 'referentiels.index', ['devises'], 'devises.gerer', 'currency-exchange'],
         ['Utilisateurs', 'admin.utilisateurs.index', [], 'utilisateurs.gerer', 'person-gear'],
-        ["Guide de l'administrateur (PDF)", 'admin.guide', [], 'organisation.gerer', 'file-earmark-pdf'],
+    ],
+    'Aide' => [
+        ["Guide de l'administrateur (PDF)", 'guide', ['administrateur'], 'organisation.gerer', 'file-earmark-pdf'],
+        ['Guide du comptable (PDF)', 'guide', ['comptable'], 'engagements.saisir', 'file-earmark-pdf'],
+        ['Guide du directeur (PDF)', 'guide', ['directeur'], 'audit.consulter', 'file-earmark-pdf'],
     ],
 ];
